@@ -1,58 +1,94 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SignInPage } from './SignInPage'
-import { AuthContext, type AuthContextValue } from './authContext'
+import App from '../App'
+import { AuthProvider } from './AuthProvider'
 
-afterEach(cleanup)
+const user = { id: 1, username: 'owner' }
+const anonymous = { user: null, csrfToken: 'anonymous-token' }
+const signedIn = { user, csrfToken: 'rotated-token' }
 
-function renderSignIn(sendSignInLink: AuthContextValue['sendSignInLink']) {
-  const value: AuthContextValue = {
-    error: null,
-    loading: false,
-    session: null,
-    sendSignInLink,
-    signOut: async () => {},
-  }
-
-  return render(
-    <AuthContext.Provider value={value}>
-      <SignInPage />
-    </AuthContext.Provider>,
-  )
+function response(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-describe('SignInPage', () => {
-  it('sends an email link and offers a resend', async () => {
-    const sendSignInLink = vi.fn(async (_email: string) => {})
-    renderSignIn(sendSignInLink)
+function setup(handler: (url: string, init?: RequestInit) => Response) {
+  const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => handler(String(url), init))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<AuthProvider><App /></AuthProvider>)
+  return fetchMock
+}
 
-    fireEvent.change(screen.getByLabelText('Email address'), {
-      target: { value: 'owner@example.com' },
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('local sign-in', () => {
+  it('signs in with CSRF, clears the password, restores the library and signs out', async () => {
+    let active = false
+    const fetchMock = setup((url) => {
+      if (url === '/api/login/') { active = true; return response(signedIn) }
+      if (url === '/api/logout/') { active = false; return response(anonymous) }
+      if (url === '/api/questions/') return response({ questions: [] })
+      return response(active ? signedIn : anonymous)
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link' }))
-
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'a sign-in link is on its way',
-    )
-    expect(sendSignInLink).toHaveBeenCalledWith('owner@example.com')
-    expect(
-      screen.getByRole('button', { name: 'Send another link' }),
-    ).toBeTruthy()
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Welcome back' })
+    await actions.type(screen.getByLabelText('Username'), 'owner')
+    await actions.type(screen.getByLabelText('Password'), 'fixture-password')
+    await actions.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/login/', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'X-CSRFToken': 'anonymous-token' }),
+      body: JSON.stringify({ username: 'owner', password: 'fixture-password' }),
+    }))
+    await actions.click(screen.getByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Welcome back' })
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('')
   })
 
-  it('shows an explicit error when delivery fails', async () => {
-    const sendSignInLink = vi.fn(async (_email: string) => {
-      throw new Error('Email delivery is unavailable.')
-    })
-    renderSignIn(sendSignInLink)
+  it('restores an existing session without showing the sign-in form', async () => {
+    setup((url) => response(url === '/api/questions/' ? { questions: [] } : signedIn))
+    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    expect(screen.queryByLabelText('Password')).toBeNull()
+  })
 
-    fireEvent.change(screen.getByLabelText('Email address'), {
-      target: { value: 'owner@example.com' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link' }))
+  it('shows invalid credentials and throttling errors without losing the username', async () => {
+    setup((url) => url === '/api/login/'
+      ? response({ error: 'Too many sign-in attempts. Try again in 15 minutes.' }, 429)
+      : response(anonymous))
+    const actions = userEvent.setup()
+    await screen.findByLabelText('Username')
+    await actions.type(screen.getByLabelText('Username'), 'owner')
+    await actions.type(screen.getByLabelText('Password'), 'wrong')
+    await actions.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Too many sign-in attempts')
+    expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe('owner')
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('')
+  })
 
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Email delivery is unavailable.',
-    )
+  it('returns to sign-in when the protected session expires', async () => {
+    setup((url) => url === '/api/questions/'
+      ? response({ error: 'Your session has ended.' }, 401) : response(signedIn))
+    await screen.findByRole('heading', { name: 'Welcome back' })
+    expect(screen.getByRole('alert').textContent).toContain('session has ended')
+  })
+
+  it('shows an offline error and offers reconnect instead of silently appearing signed out', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network failure')))
+    render(<AuthProvider><App /></AuthProvider>)
+    expect((await screen.findByRole('alert')).textContent).toContain('Cannot reach your PC')
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDefined()
+  })
+
+  it('does not claim sign-out succeeded when the server cannot be reached', async () => {
+    setup((url) => {
+      if (url === '/api/questions/') return response({ questions: [] })
+      if (url === '/api/logout/') return response({ error: 'Sign-out failed.' }, 500)
+      return response(signedIn)
+    })
+    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Sign-out failed'))
+    expect(screen.queryByLabelText('Password')).toBeNull()
   })
 })

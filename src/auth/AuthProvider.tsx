@@ -1,125 +1,63 @@
-import {
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react'
-import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { getSession, signIn, signOut } from '../lib/api'
+import type { Session } from '../lib/api'
 import { AuthContext } from './authContext'
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message
-  }
-  return 'An unexpected authentication error occurred.'
-}
-
-export function AuthProvider({
-  children,
-  client,
-  configurationError,
-}: {
-  children: ReactNode
-  client: SupabaseClient | null
-  configurationError: string | null
-}) {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(client !== null)
-  const [error, setError] = useState<string | null>(
-    client
-      ? null
-      : (configurationError ??
-          'Supabase is not configured. See the environment setup guide.'),
-  )
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      setSession(await getSession())
+    } catch (reason) {
+      setSession(null)
+      setError(reason instanceof Error ? reason.message : 'Unable to restore your session.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    if (!client) {
-      return
-    }
-
     let active = true
-    const {
-      data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) {
-        setSession(nextSession)
-        setError(null)
-        setLoading(false)
-      }
-    })
-
-    void client.auth
-      .getSession()
-      .then(({ data, error: sessionError }) => {
-        if (!active) {
-          return
-        }
-        if (sessionError) {
-          setError(sessionError.message)
-          setLoading(false)
-          return
-        }
-        setSession(data.session)
-        setLoading(false)
-      })
-      .catch((sessionError: unknown) => {
+    void getSession().then(
+      (current) => { if (active) { setSession(current); setLoading(false) } },
+      (reason: unknown) => {
         if (active) {
-          setError(getErrorMessage(sessionError))
+          setError(reason instanceof Error ? reason.message : 'Unable to restore your session.')
           setLoading(false)
         }
-      })
-
-    return () => {
-      active = false
-      subscription.unsubscribe()
-    }
-  }, [client])
-
-  async function sendSignInLink(email: string) {
-    if (!client) {
-      const message =
-        configurationError ??
-        'Supabase is not configured. See the environment setup guide.'
-      setError(message)
-      throw new Error(message)
-    }
-
-    setError(null)
-    const { error: signInError } = await client.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-        shouldCreateUser: false,
       },
-    })
-
-    if (signInError) {
-      setError(signInError.message)
-      throw signInError
-    }
-  }
-
-  async function signOut() {
-    if (!client) {
-      setError('Supabase is not configured. See the environment setup guide.')
-      return
-    }
-
-    try {
-      const { error: signOutError } = await client.auth.signOut()
-      if (signOutError) {
-        setError(signOutError.message)
-        return
-      }
-      setError(null)
-    } catch (signOutError: unknown) {
-      setError(getErrorMessage(signOutError))
-    }
-  }
+    )
+    return () => { active = false }
+  }, [])
+  const expire = useCallback(() => {
+    setSession((current) => current ? { ...current, user: null } : null)
+    setError('Your session has ended. Please sign in again.')
+  }, [])
 
   return (
-    <AuthContext.Provider
-      value={{ error, loading, session, sendSignInLink, signOut }}
-    >
+    <AuthContext.Provider value={{
+      session, loading, error, refresh,
+      signIn: async (username, password) => {
+        const current = await getSession()
+        setSession(await signIn(username, password, current.csrfToken))
+        setError(null)
+      },
+      signOut: async () => {
+        // A fresh token also handles sessions changed in another tab.
+        const current = await getSession()
+        if (!current.user) {
+          setSession(current)
+          return
+        }
+        setSession(await signOut(current.csrfToken))
+      },
+      expire,
+    }}>
       {children}
     </AuthContext.Provider>
   )

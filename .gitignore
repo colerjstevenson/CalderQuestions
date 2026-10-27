@@ -11,10 +11,6 @@ node_modules
 dist
 dist-ssr
 *.local
-.env*
-!.env.example
-.wrangler
-supabase/.temp
 
 # Editor directories and files
 .vscode/*
@@ -26,3 +22,18 @@ supabase/.temp
 *.njsproj
 *.sln
 *.sw?
+
+# Local Python environment and private application data
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.env
+*.sqlite3*
+*.pem
+*.key
+*.pfx
+*.cer
+output/
+backups/
+supabase/.temp/

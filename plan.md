@@ -1,18 +1,18 @@
 # Calder Questions - Detailed Implementation Plan
 
-Status: Phase A implementation started. Frontend scaffold, local auth flow, and initial Supabase migration are in place; hosted Supabase setup and acceptance verification remain.
+Status: Phase A code is implemented and locally tested. Real-account creation, interactive device certificate trust, an administrator firewall rule, and iPhone/LAN acceptance checks remain before Phase A can be marked complete. Later phases have not started.
 
 Source: [Project overview](overview.md). This document translates the agreed scope into implementation tasks, dependencies, and acceptance criteria. Proposed defaults and decisions requiring confirmation are identified below.
 
 ## 1. Outcome and scope
 
-Build a private, mobile-friendly question-and-answer library accessible from a Windows PC or phone anywhere.
+Build a private, mobile-friendly question-and-answer library hosted on the user's Windows PC, accessible on that PC and from a phone on the same trusted Wi-Fi/LAN. The PC must be running and awake for phone access; access away from home is not required.
 
 The initial iPhone backup seeds the historical collection. Afterward, the user can manually enter questions, answers, sent dates, links, and attachments without another phone backup.
 
 ### Required first-release features
 
-- Private sign-in.
+- Private local sign-in; no email service or cloud account required.
 - Create and edit questions and individual related answers.
 - Preserve sent timestamps independently of entry/update timestamps.
 - Support unanswered questions, multiple replies, and attachment-only messages.
@@ -29,6 +29,7 @@ The initial iPhone backup seeds the historical collection. Afterward, the user c
 - Hosting or decrypting the full phone backup in the cloud.
 - Public sharing, public registration, or collaborative editing.
 - AI-generated images or sending conversation content to an image-generation service.
+- Cloud hosting, hosted databases/storage, public domain setup, and remote access outside the local network. Revisit only if needed later.
 - Tags, favorites, unanswered reminders, and calendar views; revisit after the core app is working.
 
 ## 2. Architecture
@@ -36,22 +37,25 @@ The initial iPhone backup seeds the historical collection. Afterward, the user c
 | Layer | Planned implementation |
 |---|---|
 | Frontend | React, TypeScript, Vite; responsive browser application |
-| Hosting | Cloudflare Workers Static Assets with HTTPS |
-| Database | Supabase Postgres with versioned SQL migrations |
-| Authentication | Supabase Auth email sign-in links; one private account initially, public registration disabled |
-| Media | Private Supabase Storage bucket with owner-scoped policies |
+| Local server | Django on Python 3.13, serving the built frontend and same-origin API through Cheroot; native local HTTPS for phone access |
+| Database | SQLite on the PC's local disk with versioned Django migrations; no shared/network database file |
+| Authentication | Django session authentication with one local username/password account; no public registration |
+| Media | Original files in a private local data directory, served only through authenticated endpoints |
 | Backup extraction | Separate local Python 3.13 tool on Windows |
 | Image export | Browser-side rendering of the shared text-bubble presentation |
-| Recovery | Weekly database and object backups to the user's PC; retain 8 successful weekly recovery points |
+| Recovery | Weekly consistent database/media backups to a separate destination, preferably an external drive; retain 8 successful weekly recovery points |
 
 ### Boundaries
 
-- The authenticated browser uses Supabase's publishable key and user session. Database and storage policies enforce access even if someone bypasses the interface.
-- Never include a Supabase secret/service-role key, backup password, extracted conversation, or private media in frontend assets or source control.
-- Do not add a custom API simply to proxy normal Supabase operations. Introduce server-side code only for a demonstrated requirement, such as a large streaming export that cannot run reliably in the browser or a local export tool.
+- The browser talks only to the local server. Authenticate and authorize every data/media request on the server; do not rely on the interface to hide private data.
+- Never include application secrets, passwords, extracted conversation data, or private media in frontend assets or source control.
+- Keep the backend small: database access, authenticated media, import/export, and recovery. No Supabase, Cloudflare, Docker, or cloud account is required.
+- Serve the production frontend and API from one origin. Keep development servers loopback-only; do not expose Vite or Django's development server to the LAN.
+- Enable LAN access only on the trusted private network with narrowly scoped Windows Firewall rules, explicit allowed hosts/origins, CSRF protection, secure sessions, and locally trusted HTTPS. Never forward a router port, enable a public tunnel, or expose the app to the internet.
+- Document certificate trust setup on Windows and iPhone; do not ask users to bypass certificate warnings or silently fall back to HTTP for credentials and private content.
 - The Python tool decrypts locally and produces a versioned interchange package. It remains independent of the web interface.
-- Upload only the reviewed conversation and related files, not the full backup.
-- Do not expose the Windows PC to the internet.
+- Import only the reviewed conversation and related files into the local library, not the full backup.
+- Normal library use must work without internet access after installation. No external fonts, analytics, or content-processing services; opening a user-entered external link is a separate action.
 
 ### Proposed project layout
 
@@ -63,18 +67,17 @@ plan.md
 src\                      React application
   components\             Shared UI, message bubbles, attachment presentation
   features\               Questions, thread, import, export, authentication
-  lib\                    Supabase client and shared utilities
-supabase\
-  migrations\             Schema, constraints, functions, and access policies
+  lib\                    Local API client and shared utilities
+server\                   Django application, API, and versioned migrations
 export.py                 Local backup extraction entry point
 tests\                    Local extractor fixtures/tests where appropriate
 ```
 
-Use the standard scaffold and package-manager lockfile. Keep frontend tests near their features if that is the chosen runner's convention. Ignore local secrets, decrypted databases, backup files, output media, and generated packages.
+Use standard scaffolds and dependency lockfiles. Keep frontend tests near their features if that is the chosen runner's convention. Store the live SQLite database and private media outside the source tree and frontend/static directories. Ignore local secrets, certificates/keys, decrypted databases, backup files, output media, and generated packages.
 
 ## 3. Data model and invariants
 
-Use stable UUIDs for application records and timezone-aware Postgres timestamps. Generate creation/update timestamps consistently in the database; preserve original sent timestamps.
+Use stable UUIDs for application records and timezone-aware Django datetimes stored consistently as UTC in SQLite. Generate creation/update timestamps on the server; preserve original sent timestamps.
 
 | Record | Main fields and relationships |
 |---|---|
@@ -89,14 +92,14 @@ Use stable UUIDs for application records and timezone-aware Postgres timestamps.
 
 - An answer belongs to exactly one question.
 - Attachments and links belong to exactly one question or answer, not both.
-- Enforce same-owner relationships in database constraints/policies, not just form validation.
-- All user-owned tables require owner-scoped SELECT, INSERT, UPDATE, and DELETE policies. Anonymous requests have no private-data access.
+- Enforce parent relationships with database foreign keys/constraints and same-owner checks in shared server-side write paths, including imports; never trust client-supplied owner IDs.
+- All user-owned records require owner-scoped server-side reads and writes. Anonymous requests have no private-data access. SQLite has no row-level security, so test these boundaries at API and media endpoints.
 - Use unique owner/source/message references to prevent duplicate imports. The source namespace must remain stable across backups of the same conversation.
 - Preserve source ordering for messages with identical timestamps; use a stable tie-breaker for manual records.
 - Questions and answers may have empty text when they contain attachments or links. Reject genuinely empty completed entries explicitly.
 - Model missing historical media as unavailable attachment records, distinct from pending uploads and failed uploads.
-- Store object paths, not expiring signed URLs. Generate authenticated access or short-lived signed URLs when needed.
-- Never reuse user-supplied filenames as storage paths. Use owner-scoped generated paths and retain original filenames as metadata.
+- Store relative media paths, not absolute PC paths or browser URLs. Resolve them inside the configured private media root and serve through authenticated endpoints.
+- Never reuse user-supplied filenames as storage paths. Use owner-scoped generated paths and retain original filenames as metadata. Reject path traversal and do not expose the media directory as public static files.
 
 ### Dates, links, and text
 
@@ -112,25 +115,39 @@ Dependencies: none. This phase can proceed while the phone backup runs.
 
 ### Tasks
 
-- [ ] Confirm the outstanding choices in section 13 when they become implementation blockers.
-- [x] Scaffold React/TypeScript/Vite and configure Cloudflare static assets and client-side routes.
+- [x] Confirm the outstanding choices in section 13 when they become implementation blockers.
+- [x] Scaffold React/TypeScript/Vite and the proposed Django backend; configure same-origin frontend/API serving and client-side routes.
 - [x] Add package scripts for development, production build, type-checking, linting, and focused tests.
-- [x] Create Supabase configuration and a versioned initial migration for the data model.
-- [ ] Provision the private user account and disable public registration. Use email sign-in links, not a password form.
-- [ ] Verify production email delivery, resend behavior, expiration, and mobile/desktop callbacks; obtain approval before any paid email service.
-- [x] Implement sign-in links, session restoration, sign-out, and expired-link handling.
-- [ ] Configure production/local authentication redirect URLs.
-- [ ] Implement and test database and storage access policies.
-- [ ] Generate TypeScript database types from the schema.
-- [x] Add environment-variable documentation with placeholders only.
+- [x] Create SQLite configuration and versioned Django migrations for the data model.
+- [ ] Create one local account with a securely hashed password and no public registration; document local password recovery from the PC without email.
+- [x] Implement sign-in, session restoration, sign-out, and expired-session handling.
+- [x] Configure session/CSRF protection, login throttling, explicit allowed hosts/origins, and authenticated data/media endpoints.
+- [x] Set up a Windows-compatible application server and local HTTPS; document certificate installation/trust on Windows and iPhone.
+- [ ] Restrict the listening interface and Windows Firewall access to the intended private LAN; no public-network rule, router forwarding, or public tunnel.
+- [x] Define typed API request/response shapes and server validation.
+- [x] Document configuration with placeholders only, including local data paths and secret/certificate handling.
+
+### Implementation notes (2026-10-27)
+
+- Django 5.2 LTS, SQLite, django-axes database-backed login throttling, and Cheroot with native TLS implement the local backend. The old cloud-specific scaffold/configuration has been retired.
+- Versioned migrations cover the six library record types plus local preferences; validated model saves enforce shared ownership, with database constraints for parent selection and duplicate source references.
+- The foundation exposes session/login/logout APIs and read-only owner-scoped question/media endpoints. Full editing, uploads, previews, pagination, and search remain Phase B.
+- Private data defaults to `%USERPROFILE%\CalderQuestionsData`, outside the repository. This avoids Microsoft Store Python's AppData redirection and keeps Python/Node/PowerShell paths consistent.
+- The selected LAN is `192.168.2.18` / `192.168.2.0/24`. The ignored local configuration includes that exact host; checked-in examples remain generic. A certificate covering loopback and this LAN IP has been generated.
+- Verified: 20 backend tests and 9 frontend tests, schema migration/checks, real HTTPS sign-in/sign-out with strict CA verification, clean dependency restoration, lint, type-check, production build, and LAN-bound route/session responses from this PC. Generated application/TLS secrets are absent from built frontend assets.
+- Setup is not yet complete: no real account/password has been provisioned. The account command prompts privately on the PC. Windows rejected noninteractive certificate installation and denied the unelevated firewall change; neither is counted as successful. Follow [README.md](README.md) interactively, then install/trust only the public CA certificate on the iPhone and verify actual phone access.
+- Test listeners are stopped after validation; start the app explicitly using the documented command. No Windows startup task, broad firewall exception, public tunnel, or router forwarding has been added.
+- Development HTTPS and the same-origin Vite API proxy were also exercised with strict certificate verification, including a CSRF-validated login request. Both development listeners bind only `127.0.0.1`.
 
 ### Acceptance
 
-- A clean install can build and type-check the scaffold.
+- [x] A clean install can build and type-check the scaffold.
 - The authorized user can sign in and out; an unauthenticated visitor cannot read records or files.
-- A second synthetic test user cannot access the first user's records or objects, including by guessed IDs or paths.
-- Direct navigation to an application route loads correctly on Cloudflare.
-- No private credentials or data are present in compiled frontend assets.
+- [x] A second synthetic test user cannot access the first user's records or objects, including by guessed IDs or paths.
+- Direct navigation to an application route loads correctly from the local server on PC and phone.
+- Both devices trust local HTTPS without warnings; requests with unapproved hosts/origins and invalid CSRF tokens are rejected where applicable.
+- Core library use works with internet access disconnected but the local network available; the service is not reachable through unintended interfaces/firewall scopes.
+- [x] No private credentials or data are present in compiled frontend assets.
 
 ## 5. Phase B - Manual library and attachments
 
@@ -146,9 +163,9 @@ Dependencies: Phase A.
 - [ ] Preserve original files and display image previews, supported audio/video playback, and document download links.
 - [ ] Show unavailable historical attachments explicitly. Offer downloads when the browser cannot preview an original format.
 - [ ] Make upload state durable enough to distinguish completed, pending, and failed attachments.
-- [ ] Because database writes and object uploads are not one transaction, define a recoverable sequence and targeted cleanup for incomplete uploads; never report an incomplete operation as fully successful.
-- [ ] Add word-based Postgres full-text search across question and answer text, returning matching questions without duplicates. Verify language/tokenization behavior; do not promise partial-word matching.
-- [ ] Initialize timezone from the browser, then save it in an owner-scoped account preference shared across devices with a way to change it.
+- [ ] Because database writes and filesystem changes are not one transaction, define a recoverable staging/finalization sequence and targeted cleanup for incomplete uploads; never report an incomplete operation as fully successful.
+- [ ] Add word-based SQLite FTS5 search across question and answer text, returning matching questions without duplicates. Verify FTS5 availability and language/tokenization behavior; keep the index synchronized on writes/imports and do not promise partial-word matching.
+- [ ] Initialize timezone from the browser, then save it in a local owner-scoped preference shared by PC and phone with a way to change it.
 - [ ] Add date and answered/unanswered filters that compose with search.
 - [ ] Use stable paginated ordering; index owner IDs, parent relationships, sent times, and the chosen search query.
 - [ ] Prevent accidental double submission; retain unsaved form input on recoverable failures.
@@ -263,9 +280,9 @@ Dependencies: Phase B and a validated Phase E package.
 
 ### Tasks
 
-- [ ] Validate package version, record shapes, timestamps, safe relative media paths, file sizes, and available checksums before uploading.
+- [ ] Validate package version, record shapes, timestamps, safe relative media paths, file sizes, and available checksums before importing.
 - [ ] Provide a review/dry-run summary with new, duplicate, changed, missing-media, and invalid records.
-- [ ] Ask for explicit confirmation before uploading the reviewed conversation.
+- [ ] Ask for explicit confirmation before importing the reviewed conversation into the local library.
 - [ ] Import under the signed-in owner's identity using the same access boundaries as manual entry.
 - [ ] Upload media in bounded batches with visible progress and retryable failures.
 - [ ] Persist source references atomically with the associated message records to enforce duplicate prevention.
@@ -277,7 +294,7 @@ Dependencies: Phase B and a validated Phase E package.
 ### Acceptance
 
 - Import a small synthetic package before any real conversation.
-- Importing the same package twice creates no duplicate questions, answers, or objects.
+- Importing the same package twice creates no duplicate questions, answers, or media files.
 - Interrupt and resume an import; the final result matches a completed uninterrupted import.
 - Manual edits survive re-import unless the user explicitly resolves a conflict by replacing them.
 - Owner-mismatched references and unsafe media paths are rejected.
@@ -293,14 +310,13 @@ Dependencies: Phase B for records; Phase F for testing imported records as well.
 - [ ] Export all records, relationships, sent timestamps, source references, availability metadata, and original media in a ZIP.
 - [ ] Include a manifest with counts and media checksums; never label a partial download as a complete archive.
 - [ ] Add CSV export with documented flattening of multiple answers and attachments, correct quoting, and spreadsheet formula-injection protection.
-- [ ] Measure media size before choosing archive generation. Avoid loading the entire archive into browser memory.
-- [ ] For collections too large for reliable browser export, provide a local authenticated streaming export tool, or a narrowly scoped server-side implementation if necessary.
-- [ ] Configure weekly backups to the user's PC, retaining 8 successful weekly recovery points. Confirm the exact local folder and encryption/key-recovery controls before configuring the job.
+- [ ] Generate full archives using the local backend or a local CLI with bounded-memory streaming; avoid loading the entire archive into browser memory.
+- [ ] Configure weekly backups to a separate destination, preferably an external drive, retaining 8 successful weekly recovery points. Confirm the exact destination and encryption/key-recovery controls before configuring the job. A second folder on the live database's disk is not protection against disk failure.
 - [ ] Use Windows scheduling with catch-up after missed runs. Report last success and failed/missed runs; backups depend on PC availability.
-- [ ] Avoid duplicating unchanged media where practical; never prune objects referenced by retained recovery points or prune good backups after failed runs.
-- [ ] Automate consistent database snapshots and attachment copies; account for files added or changed during backup.
+- [ ] Avoid duplicating unchanged media where practical; never prune files referenced by retained recovery points or prune good backups after failed runs.
+- [ ] Automate consistent SQLite snapshots using its backup API or a coordinated write pause, plus matching attachment copies; do not blindly copy a live database file. Account for files added or changed during backup.
 - [ ] Record backup results and surface failures through the chosen operational notification method.
-- [ ] Test restoration into an isolated environment, including authentication/access setup, schema, relationships, and private storage objects.
+- [ ] Test restoration into an isolated local data directory, including authentication/access setup, schema, relationships, preferences, and private media. Rebuild derived search indexes and document recreation of local configuration/certificates.
 
 ### Acceptance
 
@@ -310,34 +326,34 @@ Dependencies: Phase B for records; Phase F for testing imported records as well.
 - At least one scheduled backup and one full restore have succeeded before this app becomes the primary copy.
 - The encrypted phone backup is retained until historical extraction/import verification is complete.
 
-## 11. Phase H - Production deployment and release
+## 11. Phase H - Local installation and release
 
-Dependencies: Phases A-G for the complete first release. Preview deployments may happen earlier with synthetic data.
+Dependencies: Phases A-G for the complete first release. Local previews may happen earlier with synthetic data.
 
 ### Tasks
 
-- [ ] Measure extracted media bytes, largest files, and expected usage against current Supabase storage, upload, bandwidth, and backup limits.
-- [ ] Start with free tiers and check limits before uploading real media; obtain explicit approval before any paid upgrade or supporting service.
-- [ ] Deploy the frontend to Cloudflare and apply reviewed Supabase migrations.
-- [ ] Obtain the user's existing domain/subdomain and configure HTTPS and production auth redirects. Use a Cloudflare-provided address for previews if needed.
-- [ ] Verify private bucket configuration, database policies, allowed origins where applicable, and secret handling.
-- [ ] Ensure private content and signed URLs are not stored in public caches or analytics/error logs.
-- [ ] Run production smoke tests with a small dataset before full historical import.
+- [ ] Measure extracted media, largest files, and free space for the live library, temporary imports/exports, and retained backups. Handle insufficient space explicitly.
+- [ ] Install the built frontend and local backend on Windows; apply reviewed SQLite migrations and configure private data paths.
+- [ ] Provide simple start/stop instructions and an explicit choice of manual startup or Windows startup task; document sleep/offline behavior and where local logs are stored.
+- [ ] Establish a stable LAN address or hostname and document the phone's local HTTPS URL; no public domain or email provider is required.
+- [ ] Verify certificate trust on both devices, private-network firewall scope, allowed hosts/origins, session/CSRF settings, authenticated media, and secret handling.
+- [ ] Keep private responses out of shared caches and private content/credentials out of logs.
+- [ ] Run installed-app smoke tests with synthetic data before full historical import.
 - [ ] Test on Windows desktop and the user's iPhone browser, including PNG download behavior.
-- [ ] Document local setup, schema updates, deployment, import, export, backup restoration, and operational failures.
-- [ ] Preserve a known-good application deployment and take a backup before risky data migrations; prefer additive migrations and an explicit recovery procedure.
+- [ ] Document installation, local startup, LAN access, schema updates, import, export, backup restoration, and operational failures.
+- [ ] Preserve a known-good application version and take a backup before risky data migrations; prefer additive migrations and an explicit recovery procedure.
 
 ### Release gate
 
 Do not call the first release complete until:
 
-- [ ] Manual entry, editing, search, filters, and thread browsing work on PC and phone.
+- [ ] Manual entry, editing, search, filters, and thread browsing work on PC and phone on the same trusted LAN without internet access.
 - [ ] PNG exports match their previews and do not silently omit content.
 - [ ] Historical import has been reconciled and can be safely rerun.
 - [ ] Unauthorized database and media access tests pass.
 - [ ] Production build, type-check, lint, and relevant automated tests pass.
 - [ ] Complete export, automated backup, and isolated restoration have been verified.
-- [ ] No secrets, backup files, decrypted conversation data, or private attachments are committed or publicly deployed.
+- [ ] No secrets, backup files, decrypted conversation data, or private attachments are committed or exposed as static assets; no internet-facing deployment exists.
 
 ## 12. Validation strategy
 
@@ -347,7 +363,8 @@ Use synthetic fixtures for automated tests; do not commit real conversations or 
 |---|---|
 | Dates and ordering | Timezones, daylight-saving boundaries, equal timestamps, stable page cursors |
 | Record rules | No answer, many answers, attachment-only entries, invalid empty entries, same-owner relationships |
-| Access control | Anonymous denial, second-user isolation, guessed record/object identifiers |
+| Access control | Anonymous denial, second-user isolation, guessed record/media identifiers, CSRF, traversal, allowed hosts/origins, LAN firewall scope |
+| Local operation | PC/phone HTTPS trust, internet-disconnected use, startup/shutdown, sleep/unavailable host, insufficient disk space |
 | Search | Matches in answers, duplicate suppression, composed filters, date boundaries |
 | Uploads | Interrupted transfer, retry, unavailable media, orphan reconciliation |
 | Thread | Long messages, narrow screens, pagination boundaries, scroll anchoring |
@@ -356,7 +373,7 @@ Use synthetic fixtures for automated tests; do not commit real conversations or 
 | Import | Duplicate packages, interruptions, changed source, manual edits, invalid paths |
 | Recovery | Manifest/count comparison, media checksums, complete isolated restore |
 
-Choose lightweight test tooling during scaffolding: unit tests for pure logic and components, real database/storage policy integration tests, and browser tests for critical flows. Validate final PNG files visually as well as programmatically; a successful download alone is insufficient.
+Choose lightweight test tooling during scaffolding: unit tests for pure logic and components, SQLite/backend integration tests for ownership and media access, and browser tests for critical flows. Validate final PNG files visually as well as programmatically; a successful download alone is insufficient.
 
 Run focused checks during each phase, then the complete release gate. Documentation-only changes do not require application builds.
 
@@ -366,18 +383,21 @@ Run focused checks during each phase, then the complete release gate. Documentat
 
 | Area | Decision |
 |---|---|
-| Sign-in | Email sign-in links; private account with public registration disabled |
+| Access scope | Local Windows PC and phone on the same trusted Wi-Fi/LAN; PC must be running; no remote hosting |
+| Sign-in | Private local username/password account; no email sign-in or public registration |
 | App appearance | iMessage-inspired blue questions and gray answers; light and dark modes |
 | Search | Word-based search across question and answer text |
-| Timezone | Initialize from browser, then save as account preference across devices |
-| Website address | Existing owned domain; user will provide domain/subdomain later |
+| Timezone | Initialize from browser, then save as local account preference shared by PC and phone |
+| Website address | Local HTTPS address/hostname; public domain setup deferred |
 | PNG size | 1080 pixels wide, content-driven height |
 | PNG themes | Light, Dark, and Transparent options; default Light |
 | PNG answers | Included by default when present; optional toggle |
 | PNG timestamps | On by default, small text above bubbles like a text thread; optional toggle |
 | PNG attachments | Images and labeled cards included by default; optional toggle |
-| Backups | User's PC, weekly, keep 8 successful weekly recovery points |
-| Spending | Start with free tiers; ask before any paid upgrade |
+| Backups | Weekly, keep 8 successful weekly recovery points; choose a separate destination, preferably an external drive |
+| Spending | No paid hosting/services required; ask before any paid dependency or service |
+
+This local-only scope supersedes the earlier Cloudflare/Supabase hosting and email-link sign-in decisions. React/TypeScript/Vite remains the frontend; Django/SQLite is now implemented for Phase A. Future remote access would require a separate deployment and security decision, not simply opening a router port.
 
 ### Remaining implementation checkpoints
 
@@ -385,19 +405,19 @@ These details are deferred until the relevant phase:
 
 | Decision | Needed by | Proposed direction |
 |---|---|---|
-| Email delivery setup | Phase A | Verify sign-in link delivery and free limits; confirm provider/account setup |
+| Local serving and HTTPS setup | Phase A | Cheroot/native TLS and local certificate command implemented; finish interactive Windows trust, administrator firewall rule, and iPhone trust checks |
 | Exact visual details | Phases B-D | Validate confirmed themes and controls, especially transparent PNG readability |
 | Search language/tokenization | Phase B | Verify word-based behavior with representative questions |
 | Handling unusual iMessage events | Phase E | Decide from actual schema/data and report unsupported cases |
-| Supabase capacity and media limits | Before real upload | Measure first; stay on free tiers unless paid upgrade is approved |
-| Local backup folder and protection | Phase G | Confirm folder, encryption/key recovery, and failure notifications; schedule and retention are chosen |
-| Large full-archive export method | Phase G | Measure size; prefer local streaming tool over unnecessary server complexity |
-| Domain/subdomain name | Phase H | User owns a domain and will provide its name later |
+| Local storage capacity | Before real import | Measure live media, staging/export space, and backup destination capacity |
+| Backup destination and protection | Phase G | Confirm separate destination, encryption/key recovery, and failure notifications; schedule and retention are chosen |
+| Large full-archive export method | Phase G | Stream from local backend or CLI; verify bounded memory and complete archives |
+| Stable LAN address and startup | Phase H | Choose local address/hostname and manual versus Windows startup; document PC availability |
 
 ## 14. Immediate next actions
 
 1. Keep the current phone backup running; no app-planning task requires changing it.
-2. Configure and verify the chosen email-link sign-in flow when starting Phase A.
-3. Scaffold the app and implement private manual entry before depending on historical data.
+2. Finish Phase A setup in [README.md](README.md): create the real local account, approve certificate trust, add the narrowly scoped firewall rule as administrator, and verify iPhone access.
+3. Begin Phase B manual entry only after Phase A's acceptance checks pass; do not depend on historical data for initial development.
 4. Once the backup finishes, verify it and inspect the real Messages schema locally.
 5. Follow the phases above, recording completion only after their acceptance checks pass.

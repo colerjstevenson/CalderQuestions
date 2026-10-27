@@ -1,86 +1,52 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
+import type { SubmitEvent } from 'react'
 import { useAuth } from './useAuth'
 
 export function SignInPage() {
-  const { error, sendSignInLink } = useAuth()
-  const [email, setEmail] = useState('')
-  const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const auth = useAuth()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    setSending(true)
-    setSent(false)
-    setFormError(null)
-
+    if (pending) return
+    setPending(true)
+    setError(null)
     try {
-      await sendSignInLink(email.trim())
-      setSent(true)
-    } catch (sendError) {
-      setFormError(
-        sendError instanceof Error
-          ? sendError.message
-          : 'Unable to send a sign-in link. Please try again.',
-      )
+      await auth.signIn(username.trim(), password)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Sign-in failed. Please try again.')
     } finally {
-      setSending(false)
+      setPassword('')
+      setPending(false)
     }
   }
 
   return (
-    <main className="sign-in-page">
-      <section className="sign-in-card panel">
-        <a className="wordmark sign-in-wordmark" href="/">
-          <span className="wordmark-mark" aria-hidden="true">
-            C
-          </span>
-          <span>Calder Questions</span>
-        </a>
-        <p className="eyebrow">A PRIVATE PLACE FOR YOUR CONVERSATIONS</p>
-        <h1>Welcome back.</h1>
-        <p className="sign-in-copy">
-          Enter your account email and we'll send you a secure sign-in link.
-        </p>
-
-        <form onSubmit={handleSubmit}>
-          <label htmlFor="email">Email address</label>
-          <input
-            autoComplete="email"
-            autoFocus
-            id="email"
-            name="email"
-            onChange={(event) => {
-              setEmail(event.target.value)
-              setSent(false)
-              setFormError(null)
-            }}
-            placeholder="you@example.com"
-            required
-            type="email"
-            value={email}
-          />
-          <button className="button button-primary" disabled={sending} type="submit">
-            {sending ? 'Sending link...' : sent ? 'Send another link' : 'Email me a sign-in link'}
-          </button>
+    <main className="sign-in">
+      <div className="brand-mark" aria-hidden="true">CQ</div>
+      <p className="eyebrow">YOUR PRIVATE COLLECTION</p>
+      <h1>Calder Questions</h1>
+      <p className="muted">A little space for the questions that matter.</p>
+      <section className="card">
+        <h2>Welcome back</h2>
+        <p>Sign in to your local library.</p>
+        {(error || auth.error) && <p role="alert" className="error">{error || auth.error}</p>}
+        <form onSubmit={submit}>
+          <label htmlFor="username">Username</label>
+          <input id="username" name="username" autoComplete="username" maxLength={150}
+            required value={username} onChange={(event) => setUsername(event.target.value)} />
+          <label htmlFor="password">Password</label>
+          <input id="password" name="password" type="password" autoComplete="current-password"
+            maxLength={1024} required value={password}
+            onChange={(event) => setPassword(event.target.value)} />
+          <button type="submit" disabled={pending}>{pending ? 'Signing in...' : 'Sign in'}</button>
         </form>
-
-        {sent && (
-          <p className="success-message" role="status">
-            If this email belongs to the private account, a sign-in link is on
-            its way. Check your inbox and spam folder.
-          </p>
-        )}
-        {(formError ?? error) && (
-          <p className="inline-error" role="alert">
-            {formError ?? error}
-          </p>
-        )}
-        <p className="privacy-note">
-          Access is limited to the account owner. New account registration is
-          disabled.
-        </p>
+        <p className="muted small">No cloud account. Your library stays on your PC.</p>
       </section>
+      <p className="muted small">First visit or forgotten password? Set up or recover your account on the PC using the README.</p>
     </main>
   )
 }

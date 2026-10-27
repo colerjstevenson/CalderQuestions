@@ -1,12 +1,14 @@
 import { createContext } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import type { Session } from '../lib/api'
 
-export type AuthContextValue = {
-  error: string | null
-  loading: boolean
+export interface AuthState {
   session: Session | null
-  sendSignInLink: (email: string) => Promise<void>
+  loading: boolean
+  error: string | null
+  refresh: () => Promise<void>
+  signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  expire: () => void
 }
 
-export const AuthContext = createContext<AuthContextValue | null>(null)
+export const AuthContext = createContext<AuthState | null>(null)

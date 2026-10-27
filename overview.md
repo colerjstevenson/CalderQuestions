@@ -3,7 +3,7 @@
 ## Goal
 Extract a single iMessage thread (one question per day sent to a friend for ~1 year) from an iPhone and turn it into a structured collection of questions + answers, including attached images, video, audio, and links.
 
-Maintain that collection in a private, mobile-friendly web app accessible from a PC or phone anywhere. Use the phone backup to seed the collection, then add questions and answers manually without requiring another phone backup.
+Maintain that collection in a private, mobile-friendly web app running on the Windows PC, accessible from that PC and a phone on the same trusted Wi-Fi/LAN. The PC must be running and awake; access away from the local network is deferred. Use the phone backup to seed the collection, then add questions and answers manually without requiring another phone backup.
 
 ## Environment
 - **Phone:** iPhone 17, iOS 26.6.2, ~180 GB used (Apple Devices reports ~172 GB "Documents & Data")
@@ -14,25 +14,26 @@ Maintain that collection in a private, mobile-friendly web app accessible from a
 - **No way to export one thread directly** – iOS doesn't let Windows read Messages directly. The only practical route is a full local backup, then extract the Messages database (`sms.db`) and attachments from it.
 - **No macOS VM** – Mac Messages only gets history via iCloud (paused), it would use the disk space the backup needs, and Apple's license doesn't allow it on non-Apple hardware.
 - **Free approach chosen:** local backup + custom Python script in this folder.
-- **Manager hosting chosen:** Cloudflare for the web app; Supabase for the database, authentication, and private attachment storage. Access from multiple devices anywhere, with forms for manually adding questions and answers.
+- **Manager scope updated:** local-only on the Windows PC, with phone access on the same trusted Wi-Fi/LAN. This supersedes Cloudflare/Supabase hosting and email-link sign-in; no cloud account or public domain is needed.
 
-## Question manager implementation
-- Phase A implementation has started: the React/TypeScript/Vite app, email-link sign-in flow, and initial Supabase schema/policies are in place. Hosted account setup and end-to-end access verification remain.
-- Recommended frontend: React + TypeScript + Vite, deployed using Cloudflare Workers Static Assets. This replaces the earlier Django/SQLite suggestion; the Python backup extractor remains a separate local tool.
-- Supabase Postgres stores questions, individual answer messages, attachment metadata, and original message identifiers for duplicate-safe imports.
+## Question manager (Phase A foundation implemented)
+- Keep React + TypeScript + Vite for the responsive frontend. The local backend is Django on Python 3.13, serving the built frontend and same-origin API through Cheroot with native TLS; the backup extractor remains a separate local tool.
+- SQLite on the PC's local disk stores questions, individual answer messages, attachment metadata, and original message identifiers for duplicate-safe imports. Use versioned migrations; do not share the database file over the network.
 - Each question and answer keeps its text, sent timestamp, and created/updated timestamps. A question can have multiple answers or none; attachment-only messages are supported.
-- Supabase Auth provides private sign-in with public registration disabled. Database row-level security restricts records to their owner.
-- Confirmed sign-in method: email sign-in links. Verify production email delivery and callback behavior before release.
-- Attachments live in a private Supabase Storage bucket with owner-scoped access policies, not in the frontend deployment. Use authenticated downloads or short-lived signed URLs.
-- Browser code uses only the Supabase publishable key; secret/service-role keys must never be shipped to the browser.
+- Use a private local username/password account with Django sessions, no public registration, and PC-based password recovery without email.
+- Authorize every data/media request on the backend, including owner-scoped reads and writes; SQLite has no row-level security.
+- Keep original attachments in a private local data directory outside source/frontend assets. Serve them only through authenticated endpoints; reject unsafe paths.
+- Keep application secrets, local certificates/keys, backup passwords, and private data out of source control and frontend assets.
 - Initial UI: chronological question list, text search, date and answered/unanswered filters, question detail with answer history, and add/edit forms with uploads.
-- Use word-based search across question and answer text. Initialize timezone from the browser, then save it as an account preference across devices.
+- Use word-based SQLite FTS5 search across question and answer text; verify tokenizer behavior and index synchronization. Initialize timezone from the browser, then save it as a local account preference shared by PC and phone.
 - Use iMessage-inspired blue questions and gray answers with light and dark app modes.
 - Import only the extracted conversation and its available attachments, never the full phone backup or backup password. Preserve source identifiers, report missing attachments, and allow manual pairing corrections.
 - Preserve portability through JSON plus original-attachment exports; CSV is a convenience export. Back up database records and attachment files separately and test restoration.
-- Before choosing a paid tier, measure extracted attachment size and check current storage, upload-size, bandwidth, and backup limits. Free hosting/database tiers are not a guarantee of free media storage or complete backups.
-- Start with free tiers; ask before any paid upgrade or supporting service. Use an existing owned domain; the user will provide its name later.
-- Build order: core manual manager and thread view, PNG exporter, historical import, remote deployment and restore testing, then optional conveniences.
+- Measure extracted attachment size and local free space for live data, temporary imports/exports, and retained backups. Handle insufficient disk space explicitly.
+- No paid hosting or services are required; ask before any paid dependency or service. Public domain setup and remote deployment are deferred.
+- Use locally trusted HTTPS for PC and iPhone, secure sessions/CSRF protection, explicit allowed hosts/origins, and narrowly scoped private-network Windows Firewall access. Document certificate trust setup; no bypassing warnings, public tunnels, router port forwarding, or LAN-exposed development servers.
+- Core library use must work without internet access after installation; bundle assets locally and avoid external analytics/content services.
+- Build order: local foundation and private LAN access, core manual manager and thread view, PNG exporter, historical import, local installation and restore testing, then optional conveniences.
 
 ### Everyday workflow
 - Browse questions chronologically with sent dates and answer previews; search both question and answer text, and filter by date or answered/unanswered status.
@@ -55,14 +56,15 @@ Maintain that collection in a private, mobile-friendly web app accessible from a
 - Support images, video, audio, documents, and links. Missing backup attachments remain visible as unavailable records rather than silently disappearing.
 
 ### Historical import, exports, and recovery
-- Keep backup decryption and extraction local. Review the extracted conversation before uploading it to Supabase.
+- Keep backup decryption and extraction local. Review the extracted conversation before importing it into the local library.
 - Preserve individual messages and their source identifiers while applying the question/answer pairing rule below.
 - Report question/answer counts, imported attachments, missing attachments, duplicates, and records needing review; allow manual association corrections.
 - Re-running an import must not duplicate existing messages or overwrite manual edits without an explicit resolution.
 - Provide a complete downloadable ZIP containing JSON records and original attachments. CSV is a secondary spreadsheet-friendly export, not a complete representation of the library.
 - Automate database and attachment backups to a separate destination, and verify restoration before relying on the app as the primary copy.
-- Confirmed backup policy: weekly to the user's PC, retaining 8 successful weekly recovery points. Catch up missed runs and report failures; backups require PC availability. Exact folder and encryption/key recovery remain open.
-- Deploy with HTTPS and authenticated attachment access; do not expose the Windows PC directly to the internet.
+- Backup policy: weekly, retaining 8 successful weekly recovery points, to a separate destination, preferably an external drive. A second folder on the live disk does not protect against disk failure. Catch up missed runs and report failures, including a disconnected destination; backups require PC availability. Exact destination and encryption/key recovery remain open.
+- Use consistent SQLite snapshots and matching attachment copies; do not blindly copy a live database. Verify restoration in an isolated local data directory.
+- Serve with locally trusted HTTPS and authenticated attachment access; do not expose the Windows PC to the internet. Document startup, the phone's LAN address, and PC sleep/offline behavior.
 
 ### Text-thread scroll view
 - A continuous, chronological view of questions and their related answers, styled like a text conversation: outgoing question bubbles on the right, incoming answer bubbles on the left.
@@ -86,16 +88,16 @@ Maintain that collection in a private, mobile-friendly web app accessible from a
 1. Build the private manual manager: login, question/answer forms, uploads, browsing, search, filters, and shared text-bubble/thread presentation.
 2. Build the PNG preview and download workflow with optional answers and timestamps.
 3. Build and test the local backup extractor and duplicate-safe historical import; reconcile import counts and missing-media reports.
-4. Deploy to Cloudflare and Supabase; verify owner-only data/media access, desktop and phone workflows, full exports, backups, and restoration.
+4. Install locally on Windows; verify trusted-LAN PC/phone access, owner-only data/media endpoints, internet-disconnected workflows, full exports, backups, and restoration.
 5. Consider tags, favorites, unanswered reminders, or a calendar view later; these are optional ideas, not initial requirements.
 
 ### Decisions still open
 - Exact visual details and search language/tokenization; main styling and PNG controls are confirmed above.
-- Capacity needs after measuring extracted media and checking current free-tier limits; ask before any paid upgrade.
-- Local backup folder, encryption/key recovery, and failure notifications.
-- Exact existing domain/subdomain and production email delivery setup.
+- Capacity needs after measuring extracted media, temporary workspace, and backup space.
+- Separate backup destination, encryption/key recovery, and failure notifications.
+- Local application server/HTTPS tooling, stable LAN address/hostname, and manual versus Windows startup.
 - Unusual iMessage event handling and large archive export method, based on actual backup data and media size.
-- No infrastructure has been provisioned and no application code has been built yet.
+- Phase A's local foundation is implemented: Django/SQLite migrations, React sign-in/session UX, protected owner-scoped read/media endpoints, and local HTTPS serving. Manual entry remains Phase B. Real-account creation, interactive Windows/iPhone certificate trust, the administrator firewall rule, and phone acceptance checks remain; see [README.md](README.md).
 
 See [plan.md](plan.md) for detailed implementation tasks, acceptance checks, and confirmed decisions.
 
@@ -111,7 +113,7 @@ See [plan.md](plan.md) for detailed implementation tasks, acceptance checks, and
 ## Thread format
 - One question per day sent by the user at ~9 AM.
 - **Every message sent by the user is a question.**
-- Answer = answers can be all responses from non-user immedialy after, or as a reply to a question much later. A question may have no answer
+- Answer = all of the friend's replies after a question, up to the user's next message. A question may have no answer.
 
 ## Planned script (`export.py`) – not yet built
 1. Open the encrypted backup (e.g. `iphone_backup_decrypt` Python lib) with the password.

@@ -1,0 +1,21 @@
+[project]
+name = "calder-questions"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "Django>=5.2,<5.3",
+    "django-axes>=8,<9",
+    "cheroot>=11,<12",
+    "cryptography>=46,<48",
+    "python-dotenv>=1.1,<2",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.14,<0.15"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
