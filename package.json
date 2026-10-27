@@ -15,6 +15,7 @@
     "serve": "uv run python server/manage.py serve_local"
   },
   "dependencies": {
+    "html-to-image": "^1.11.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

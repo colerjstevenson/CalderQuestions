@@ -84,6 +84,7 @@ export async function getQuestions(): Promise<Question[]> {
         || typeof value.updatedAt !== 'string') {
         throw new ApiError('The local server returned an invalid question response.', 502)
       }
+
       questions.push({
         id: value.id, text: value.text, sentAt: value.sentAt,
         createdAt: value.createdAt, updatedAt: value.updatedAt,
@@ -92,4 +93,213 @@ export async function getQuestions(): Promise<Question[]> {
     return questions
   }
   throw new ApiError('The local server returned an invalid question list.', 502)
+}
+
+export interface CleanupEntry {
+  id: string
+  kind: 'question' | 'answer'
+  parent: string
+  text: string
+  sentAt: string
+  day: string
+  excluded: boolean
+}
+
+export interface RawMessage {
+  id: string
+  sourceId: string
+  namespace: string
+  original: {
+    text?: string | null
+    timestamp?: string | null
+    is_from_me?: boolean
+    recovery_required?: boolean
+    invalid_direction?: boolean
+  }
+  pairing?: { status: string; question: string }
+  issues: string[]
+  excluded: boolean
+  entry: string
+  media: { name: string; url: string }[]
+}
+
+export interface CleanupWorkspace {
+  revision: number
+  timezone: string
+  start: string
+  end: string
+  missingDays: string[]
+  multipleDays: Record<string, string[]>
+  duplicateQuestionCount: number
+  exports: string[]
+  entries: CleanupEntry[]
+  messages: RawMessage[]
+  attachments: CleanupAttachment[]
+  recoveryCopy?: string
+  replyCorrections?: { id: string; text: string; question: string; fromQuestion: string }[]
+}
+
+export interface CleanupAttachment {
+  id: string
+  entry: string
+  source: string
+  name: string
+  byteSize: number | null
+  url: string
+}
+
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string')
+}
+
+function parseWorkspace(data: unknown): CleanupWorkspace {
+  if (!isRecord(data) || typeof data.revision !== 'number'
+    || typeof data.timezone !== 'string' || typeof data.start !== 'string' || typeof data.end !== 'string'
+    || !strings(data.missingDays) || !strings(data.exports)
+    || typeof data.duplicateQuestionCount !== 'number'
+    || !Number.isInteger(data.duplicateQuestionCount) || data.duplicateQuestionCount < 0
+    || !isRecord(data.multipleDays) || !Object.values(data.multipleDays).every(strings)
+    || !Array.isArray(data.entries) || !Array.isArray(data.messages)
+    || !Array.isArray(data.attachments)) {
+    throw new ApiError('Invalid cleanup workspace response.', 502)
+  }
+  const entries: CleanupEntry[] = data.entries.map((entry: unknown) => {
+    if (!isRecord(entry) || typeof entry.id !== 'string'
+      || (entry.kind !== 'question' && entry.kind !== 'answer')
+      || typeof entry.parent !== 'string' || typeof entry.text !== 'string'
+      || typeof entry.sentAt !== 'string' || typeof entry.day !== 'string'
+      || typeof entry.excluded !== 'boolean') throw new ApiError('Invalid cleanup entry.', 502)
+    return {
+      id: entry.id, kind: entry.kind, parent: entry.parent, text: entry.text,
+      sentAt: entry.sentAt, day: entry.day, excluded: entry.excluded,
+    }
+  })
+  const messages: RawMessage[] = data.messages.map((raw: unknown) => {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.sourceId !== 'string'
+      || typeof raw.namespace !== 'string' || typeof raw.entry !== 'string'
+      || typeof raw.excluded !== 'boolean' || !strings(raw.issues)
+      || !isRecord(raw.original) || !Array.isArray(raw.media)) {
+      throw new ApiError('Invalid raw message.', 502)
+    }
+    const original = raw.original
+    if ((original.text != null && typeof original.text !== 'string')
+      || (original.timestamp != null && typeof original.timestamp !== 'string')
+      || (original.is_from_me !== undefined && typeof original.is_from_me !== 'boolean')
+      || (original.recovery_required !== undefined && typeof original.recovery_required !== 'boolean')) {
+      throw new ApiError('Invalid original message.', 502)
+    }
+    return {
+      id: raw.id, sourceId: raw.sourceId, namespace: raw.namespace, entry: raw.entry,
+      excluded: raw.excluded, issues: raw.issues,
+      original: {
+        text: original.text, timestamp: original.timestamp,
+        is_from_me: original.is_from_me, recovery_required: original.recovery_required,
+        invalid_direction: original.invalid_direction === true,
+      },
+      pairing: parsePairing(raw.pairing),
+      media: raw.media.map((item: unknown) => {
+        if (!isRecord(item) || typeof item.name !== 'string' || typeof item.url !== 'string'
+          || !item.url.startsWith('/api/cleanup/media/')) throw new ApiError('Invalid media.', 502)
+        return { name: item.name, url: item.url }
+      }),
+    }
+  })
+  const multipleDays: Record<string, string[]> = {}
+  for (const [day, ids] of Object.entries(data.multipleDays)) {
+    if (!strings(ids)) throw new ApiError('Invalid day counts.', 502)
+    multipleDays[day] = ids
+  }
+  const attachments = data.attachments.map((item: unknown): CleanupAttachment => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.entry !== 'string'
+      || typeof item.source !== 'string' || typeof item.name !== 'string'
+      || typeof item.url !== 'string' || !item.url.startsWith('/api/cleanup/attachments/')
+      || (item.byteSize !== null && (typeof item.byteSize !== 'number'
+        || !Number.isSafeInteger(item.byteSize) || item.byteSize < 0))) {
+      throw new ApiError('Invalid cleanup attachment.', 502)
+    }
+    return {
+      id: item.id, entry: item.entry, source: item.source,
+      name: item.name, url: item.url, byteSize: item.byteSize,
+    }
+  })
+  return {
+    revision: data.revision, timezone: data.timezone, start: data.start, end: data.end,
+    missingDays: data.missingDays, exports: data.exports,
+    duplicateQuestionCount: data.duplicateQuestionCount, multipleDays, entries, messages, attachments,
+    recoveryCopy: typeof data.recoveryCopy === 'string' ? data.recoveryCopy : undefined,
+    replyCorrections: parseCorrections(data.replyCorrections),
+  }
+}
+
+function parsePairing(value: unknown): RawMessage['pairing'] {
+  if (value === undefined) return undefined
+  if (!isRecord(value) || typeof value.status !== 'string' || typeof value.question !== 'string') {
+    throw new ApiError('Invalid reply pairing.', 502)
+  }
+  return { status: value.status, question: value.question }
+}
+
+function parseCorrections(value: unknown): NonNullable<CleanupWorkspace['replyCorrections']> {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new ApiError('Invalid reply corrections.', 502)
+  return value.map((item: unknown) => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.text !== 'string'
+      || typeof item.question !== 'string' || typeof item.fromQuestion !== 'string') {
+      throw new ApiError('Invalid reply correction.', 502)
+    }
+    return { id: item.id, text: item.text, question: item.question, fromQuestion: item.fromQuestion }
+  })
+}
+
+export async function getCleanup(): Promise<CleanupWorkspace> {
+  return parseWorkspace(await request('cleanup'))
+}
+
+export async function saveCleanup(
+  revision: number, csrfToken: string, changes: Record<string, unknown>,
+): Promise<CleanupWorkspace> {
+  return parseWorkspace(await request('cleanup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify({ ...changes, revision }),
+  }))
+}
+
+export function uploadCleanup(
+  revision: number, csrfToken: string, files: File[], entry: string,
+  onProgress: (progress: number) => void,
+  newEntry?: Pick<CleanupEntry, 'kind' | 'parent' | 'text' | 'day' | 'sentAt'>,
+): Promise<CleanupWorkspace> {
+  return new Promise((resolve, reject) => {
+    const body = new FormData()
+    body.append('revision', String(revision))
+    body.append('entry', entry)
+    if (newEntry) body.append('newEntry', JSON.stringify(newEntry))
+    for (const file of files) body.append('files', file)
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/cleanup/upload/')
+    xhr.withCredentials = true
+    xhr.setRequestHeader('X-CSRFToken', csrfToken)
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100))
+    }
+    xhr.onerror = () => reject(new ApiError('Upload connection lost. Reload to check whether the files were saved before retrying.', 0))
+    xhr.onabort = () => reject(new ApiError('Upload interrupted. Reload to check saved files before retrying.', 0))
+    xhr.onload = () => {
+      let data: unknown
+      try { data = JSON.parse(xhr.responseText) }
+      catch {
+        reject(new ApiError(`Upload failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
+        return
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new ApiError(isRecord(data) && typeof data.error === 'string'
+          ? data.error : `Upload failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
+        return
+      }
+      try { resolve(parseWorkspace(data)) }
+      catch (reason) { reject(reason) }
+    }
+    xhr.send(body)
+  })
 }

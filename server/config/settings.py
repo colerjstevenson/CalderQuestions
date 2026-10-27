@@ -107,6 +107,7 @@ FRONTEND_DIR = BASE_DIR / "dist"
 HTTPS_DIR = DATA_DIR / "https"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 FILE_UPLOAD_PERMISSIONS = 0o600
+FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.TemporaryFileUploadHandler"]
 
 LOGGING = {
     "version": 1,

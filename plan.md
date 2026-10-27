@@ -1,8 +1,23 @@
 # Calder Questions - Detailed Implementation Plan
 
-Status: Phase A code is implemented and locally tested. Real-account creation, interactive device certificate trust, an administrator firewall rule, and iPhone/LAN acceptance checks remain before Phase A can be marked complete. Later phases have not started.
+Status: Phase A code is implemented and locally tested. A user-approved cleanup workspace now adds persistent raw-message review, local export imports, editable question/answer groups, merges, answer reassignment, reversible exclusions, manual additions, and daily gap detection (see README). Collection now supports local PNG export of cleaned staging exchanges with an exact-image preview and the Phase D options below. It is staging data, not final-library publication; remaining Phase B/C features, multi-part PNG export, and later recovery/release work are still pending. Real-device trust/LAN and iPhone PNG-download acceptance remain local deployment checks.
 
 Source: [Project overview](overview.md). This document translates the agreed scope into implementation tasks, dependencies, and acceptance criteria. Proposed defaults and decisions requiring confirmation are identified below.
+
+### Cleanup usability and reply pairing update
+
+- Collection and Cleanup have separate navigation; Collection previews existing
+  cleaned staging data without publishing it into the final library.
+- Cleanup separates your question sources, his answer sources, and unknown senders.
+  Question/answer grouping and assignments enforce sender roles on the server.
+- Reply-aware exports retain message GUIDs and inline-thread references. Explicit
+  links, including answer chains, determine pairing rather than chronological proximity.
+  Missing/ambiguous links remain unpaired; consecutive questions remain separate.
+- Re-import enriches legacy reply metadata without overwriting cleaned data.
+  Existing answer-parent corrections require an explicit preview and selection;
+  conflicting combined groups and excluded sources are left for manual review.
+- Import/coverage settings and original-message details are collapsible. Editing
+  is explicit and unsaved changes block switching away from Cleanup.
 
 ## 1. Outcome and scope
 
@@ -207,24 +222,32 @@ Dependencies: Phase B.
 
 ## 7. Phase D - PNG image exporter
 
-Dependencies: shared bubble presentation from Phase C.
+Dependencies: shared bubble presentation from Phase C. Implemented early against
+cleaned Collection data; the extracted `MessageBubbles` presentation can be reused
+by the future library detail/thread pages without waiting for publication.
 
 ### Tasks
 
-- [ ] Add an export dialog for a selected question with a dedicated preview.
-- [ ] Include the question by default; enable "Include answers" by default when replies exist, including all related answers in order. Disable it when none exist.
-- [ ] Export at 1080 pixels wide with content-driven height.
-- [ ] Show sent dates/times by default as small text above bubbles like a text thread; allow hiding them.
-- [ ] Offer Light, Dark, and Transparent PNG themes independently of the app theme, defaulting to Light. Transparent removes the surrounding background, not bubble fills.
-- [ ] Include images and labeled cards for other attachment types by default; allow attachment inclusion to be turned off.
-- [ ] Render an independent exchange, not a screenshot of the currently visible thread or application controls.
-- [ ] Select and test a browser-side PNG rendering library against the actual bubble layout before committing to it.
-- [ ] Wait for fonts and included images to finish loading; resolve private images to renderable authenticated resources.
-- [ ] Keep original media private; do not send content to third-party rendering services.
-- [ ] Render still images when included; represent audio, video, and documents with clearly labeled static elements.
-- [ ] Handle unavailable media and rendering failures visibly; never silently omit requested content.
+- [x] Add an export dialog for a selected question with a dedicated preview.
+- [x] Include the question by default; enable "Include answers" by default when replies exist, including all related answers in order. Disable it when none exist.
+- [x] Export at 1080 pixels wide with content-driven height.
+- [x] Show sent dates/times by default as small text above bubbles like a text thread; allow hiding them.
+- [x] Offer Light, Dark, and Transparent PNG themes independently of the app theme, defaulting to Light. Transparent removes the surrounding background, not bubble fills.
+- [x] Include images and labeled cards for other attachment types by default; allow attachment inclusion to be turned off.
+- [x] Render an independent exchange, not a screenshot of the currently visible thread or application controls.
+- [x] Select and test a browser-side PNG rendering library against the actual bubble layout before committing to it.
+- [x] Wait for fonts and included images to finish loading; resolve private images to renderable authenticated resources.
+- [x] Keep original media private; do not send content to third-party rendering services.
+- [x] Render still images when included; represent audio, video, and documents with clearly labeled static elements.
+- [x] Handle unavailable media and rendering failures visibly; never silently omit requested content.
 - [ ] Detect export size limits before allocation. Split oversized exchanges into numbered PNG parts with no lost text; split an individual oversized bubble if necessary.
-- [ ] Generate useful filenames and release temporary object URLs/resources after use.
+- [x] Generate useful filenames and release temporary object URLs/resources after use.
+
+The current implementation detects exchanges taller than 12,000 pixels before
+canvas allocation and reports an actionable error. Multi-part splitting remains
+pending. Desktop browser validation confirms actual PNG headers, 1080px width,
+transparent/opaque background pixels, private-image pixels, and narrow-screen
+dialog layout. Real-iPhone rendering and download behavior remain unverified.
 
 ### Acceptance
 

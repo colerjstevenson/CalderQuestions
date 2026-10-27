@@ -8,6 +8,8 @@ dependencies = [
     "cheroot>=11,<12",
     "cryptography>=46,<48",
     "python-dotenv>=1.1,<2",
+    "iphone-backup-decrypt>=0.11.2",
+    "pytypedstream>=0.1,<0.2",
 ]
 
 [dependency-groups]

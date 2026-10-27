@@ -109,31 +109,36 @@ See [plan.md](plan.md) for detailed implementation tasks, acceptance checks, and
 - Old failed backup (June 2026, 0.2 GB, incomplete) renamed to `C:\Users\cole\Apple\MobileSync\Backup.old` – safe to delete after a successful backup.
 - Device backup folder ID seen: `00008150-0019396626F8401C`.
 - First full backup started 2026-10-27 ~12:40.
+- Backup status is now `finished`; `Manifest.db`, `Manifest.plist`, `Info.plist`,
+  and `Status.plist` are present. Apple reports `IsFullBackup: false`, so the
+  snapshot is incremental even though it completed successfully.
 
 ## Thread format
 - One question per day sent by the user at ~9 AM.
 - **Every message sent by the user is a question.**
 - Answer = all of the friend's replies after a question, up to the user's next message. A question may have no answer.
 
-## Planned script (`export.py`) – not yet built
+## Local extractor (`export.py`)
 1. Open the encrypted backup (e.g. `iphone_backup_decrypt` Python lib) with the password.
-2. Pull `HomeDomain/Library/SMS/sms.db` and the thread's attachments (`MediaDomain/Library/SMS/Attachments/...`).
+2. Pull `HomeDomain/Library/SMS/sms.db` and the thread's attachments from the local backup.
 3. Find the chat by the friend's phone number/email (`chat`, `handle`, `chat_message_join`, `message`, `attachment` tables).
-4. Decode message text – many messages on newer iOS have `text` NULL and the text in a binary `attributedBody` field, which must be decoded.
-5. Extract links, and link previews where available.
+4. Decode ordinary `text`, plist-backed and typedstream `attributedBody`, and plain UTF-8 bodies; flag unrecognized archive formats for review.
+5. Extract URLs. Link-preview metadata is not included in the initial exporter.
 6. Pair questions → answers as described above.
 7. Output:
-   - `output/questions.json` and `output/questions.csv` (date, question, answers, links, attachment paths)
-   - `output/media/` (attachments renamed by date)
+   - `questions.json` and `questions.csv` (date, question, answers, links, attachment paths)
+   - `media/` (attachments named with stable source IDs and original filenames)
    - Optional `output/index.html` for browsing
-8. Re-runnable after future backups: `python export.py --backup <path> --contact <phone/email>`.
+8. Re-runnable after future backups: `uv run python export.py --backup <path>`.
+   The contact and backup password are prompted locally.
 
 ## Known caveats
 - Older attachments may exist only in iCloud (Optimize Storage) and won't be in the backup; text will still be present.
-- The iOS 26 database layout must be confirmed against the real `sms.db` before finalizing the script.
+- Typedstream `attributedBody` decoding is implemented but must be confirmed against the real iOS 26 `sms.db`; unsupported bodies are explicitly reported.
 
 ## Next steps
-- [ ] Wait for the backup to finish; confirm "Last backup to this computer" shows today and that `Manifest.db` exists in `D:\iPhoneBackup\<device-id>\`.
-- [ ] Provide the friend's phone number/email.
-- [ ] Build and test `export.py`.
-- [ ] Build the question manager according to the implementation milestones above; manual-entry work can proceed while the phone backup runs.
+- [x] Confirm the backup is finished and its manifest files are present.
+- [x] Provide the contact identifier for the extractor.
+- [ ] Run `export.py` against the real encrypted backup and validate the actual iOS schema.
+- [ ] Review unsupported `attributedBody` values and event types in `report.json`; do not treat the export as complete until reviewed.
+- [ ] Build the question manager according to the implementation milestones above.

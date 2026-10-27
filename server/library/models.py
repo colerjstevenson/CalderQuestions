@@ -138,3 +138,113 @@ class ImportRun(OwnedRecord):
 class Preference(models.Model):
     owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     timezone = models.CharField(max_length=64, default="UTC")
+
+
+class CleanupWorkspace(OwnedRecord):
+    timezone = models.CharField(max_length=64, default="America/Toronto")
+    start = models.DateField(null=True, blank=True)
+    end = models.DateField(null=True, blank=True)
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner"], name="one_cleanup_workspace_per_owner")
+        ]
+
+
+class CleanupEntry(OwnedRecord):
+    kind = models.CharField(max_length=8, choices=[("question", "Question"), ("answer", "Answer")])
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="answers"
+    )
+    text = models.TextField(blank=True)
+    sent_at = models.DateTimeField()
+    day = models.DateField()
+    excluded = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["day", "sent_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind="question", parent__isnull=True) | Q(kind="answer"),
+                name="cleanup_entry_parent_kind",
+            )
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.parent_id and (
+            self.parent.owner_id != self.owner_id or self.parent.kind != "question"
+        ):
+            raise ValidationError("Answers must belong to one of your questions.")
+
+
+class RawMessage(OwnedRecord):
+    namespace = models.CharField(max_length=255)
+    source_id = models.CharField(max_length=255)
+    original = models.JSONField()
+    issues = models.JSONField(default=list, blank=True)
+    media = models.JSONField(default=list, blank=True)
+    entry = models.ForeignKey(
+        CleanupEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="messages"
+    )
+    excluded = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["source_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "namespace", "source_id"], name="unique_cleanup_source"
+            )
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.entry_id and self.entry.owner_id != self.owner_id:
+            raise ValidationError("The message group must have the same owner.")
+
+
+class CleanupAttachment(OwnedRecord):
+    entry = models.ForeignKey(
+        CleanupEntry,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="attachments",
+    )
+    source = models.ForeignKey(
+        RawMessage,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="attachments",
+    )
+    source_index = models.PositiveIntegerField(null=True, blank=True)
+    name = models.CharField(max_length=255)
+    storage_path = models.CharField(max_length=500)
+    mime_type = models.CharField(max_length=255, default="application/octet-stream")
+    byte_size = models.PositiveBigIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "source_index"],
+                name="unique_cleanup_source_attachment",
+            ),
+            models.CheckConstraint(
+                condition=Q(source__isnull=True, source_index__isnull=True)
+                | Q(source__isnull=False, source_index__isnull=False),
+                name="cleanup_attachment_source_index",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        from .storage import media_path
+
+        media_path(self.storage_path)
+        if self.entry_id and self.entry.owner_id != self.owner_id:
+            raise ValidationError("The attachment entry must have the same owner.")
+        if self.source_id and self.source.owner_id != self.owner_id:
+            raise ValidationError("The attachment source must have the same owner.")

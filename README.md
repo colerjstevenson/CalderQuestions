@@ -8,7 +8,56 @@ service, or internet-facing listener is required.
 schema and migrations, local password sign-in, persistent/expiring sessions,
 sign-out, CSRF/origin protection, database-backed login throttling, owner-scoped
 read endpoints, private attachment downloads, and a Windows-compatible HTTPS
-server. Adding/editing questions and uploads are Phase B, not implemented yet.
+server. A persistent **data cleanup workspace** now supports local export imports,
+an individual-message matching board, explicit question/answer combining, direct answer matching/unpairing,
+private file uploads and independent attachment assignment,
+reversible exclusions, manual additions, duplicate-question cleanup, and daily gap detection. Duplicate cleanup
+matches exact text across dates after case/whitespace normalization, keeps the earliest question, and permanently
+removes extra cleaned entries while preserving their answers and original message records. This is a review
+database separate from the foundation's read-only library endpoints; publishing a
+reviewed collection into the final library remains future work.
+
+**PNG export:** Collection now exports individual cleaned question/answer exchanges
+with a local, exact-image preview, optional answers/timestamps/attachments, and
+Light, Dark, or Transparent backgrounds. See [PNG export](#png-export).
+
+The **Collection** tab is a read-only preview of cleaned staging data; **Cleanup**
+contains the review/edit tools. Newly imported answers start unmatched, one entry
+per eligible original message. Explicit iMessage thread links are suggestions
+only; neither message order nor reply metadata silently assigns answers.
+
+## PNG export
+
+In **Collection**, find a question and choose **Export PNG**. This uses the saved,
+cleaned question and its matched, non-excluded answers; it does not change or
+publish any records. Unmatched answers stay in Cleanup.
+
+- The preview is the actual generated PNG, not a screenshot of the page. Download
+  saves the same image, including content below the preview's scroll viewport.
+- Output is **1080 pixels wide**, with height determined by the content. Questions
+  are blue/right-aligned; individual answers are gray/left-aligned in sent order.
+- Answers are included by default when present. Turn them off for question-only
+  export; the option is disabled for unanswered questions.
+- Timestamps and attachments are included by default. Timestamps use the cleanup
+  workspace timezone. Line breaks, emoji, and long URLs are preserved as text.
+- Choose **Light**, **Dark**, or **Transparent**, independently of the app's theme.
+  Transparent removes the surrounding background, not the bubble fills.
+- PNG, JPEG, GIF, and WebP attachments appear as still images. Other formats,
+  including HEIC, audio, video, and documents, appear as labeled filename cards;
+  original media is not embedded as playable content or modified.
+- All rendering happens in the browser using bundled code and authenticated
+  local media. No conversation or media is sent to a rendering service.
+- A missing/invalid requested image blocks the download with an explicit error.
+  Correct the attachment in Cleanup, retry after signing in if needed, or
+  deliberately turn off attachments.
+- The current safe limit is **12,000 pixels high**. Larger exchanges produce an
+  actionable error, not a clipped or partial PNG. Turn off attachments or answers
+  to reduce the size. Automatic multi-part export is not implemented yet.
+- Use **Download PNG**, or **Open PNG in a new tab** and the browser's image
+  saving/sharing controls. On iPhone, use Share / Save Image if a direct download
+  does not offer the desired destination. Real-iPhone download acceptance remains
+  to be checked; desktop browser checks cover PNG bytes/dimensions, backgrounds,
+  image inclusion, and narrow-screen layout.
 
 ## Install on Windows
 
@@ -78,7 +127,7 @@ or passwords should be logged.
 The built app and API are served from one origin. Direct links such as `/questions`
 load the app shell; unknown API and filesystem-like paths do not fall back to HTML.
 Data/media responses are not cached. Available attachments download as original
-files; media preview/upload UX will be added in Phase B.
+files. Cleanup supports private raster-image previews and new file uploads.
 
 ## Enable phone access on a trusted private LAN
 
@@ -189,13 +238,203 @@ app's old CA** from each device's trust store, move its `https` folder into a
 private recovery location, rerun setup, and explicitly trust the new public CA
 on each device. Never disable TLS verification as a workaround.
 
+## Extracting a Messages conversation
+
+The local extractor reads an encrypted Apple Devices backup without modifying it.
+Run it from the project directory:
+
+```powershell
+uv run python export.py --backup "D:\iPhoneBackup\<device-id>"
+```
+
+It prompts for the contact and the backup password; the password is hidden and
+is not accepted as a command-line option. If more than one conversation matches,
+rerun with `--chat-rowid`. Output defaults to
+`%USERPROFILE%\CalderQuestionsData\exports\`; use `--output` to choose another
+private local folder. Each new export contains `questions.json`, `questions.csv`,
+`messages.json` (all decoded source records, including unpaired/nonstandard
+messages), `report.json`, and linked media. Keep the encrypted backup unchanged until you
+have reviewed the extraction and the report.
+
+Messages whose `attributedBody` format is not recognized, unsupported event
+types, and unavailable attachments appear in `report.json`; don't consider an
+export complete until those review items are resolved against the phone.
+The extractor now attempts to decode plist, UTF-8, and typedstream
+`attributedBody` values. Validate the new decoder against the actual conversation
+before relying on its output.
+
+## Cleaning the imported conversation
+
+After updating the code, migrate, build, and restart the HTTPS server:
+
+```powershell
+uv run python server\manage.py migrate
+npm.cmd run build
+```
+
+Sign in and expand **Import a local export**, select an export folder, and import
+it. The picker lists folders under `%USERPROFILE%\CalderQuestionsData\exports`
+(or `CALDER_DATA_DIR\exports`). Exports saved elsewhere must first be copied into
+that private folder, with their media subdirectory intact. You can also import
+on the PC before opening the browser:
+
+```powershell
+uv run python server\manage.py import_cleanup --export messages-20261027-153142
+```
+
+In **Cleanup > Duplicate question tools**, **Remove duplicates** finds active questions with
+non-empty exact matches across dates after ignoring case and whitespace. It keeps the earliest question,
+moves its duplicate's answers and source links to that question, and permanently
+deletes only the extra cleaned question entries. Original message records remain
+available. Review the count and confirmation carefully; this action cannot be
+undone.
+
+### Matching and starting fresh
+
+The matching board puts questions and answers in two columns, including on a phone.
+Select an answer, then choose **Match here** on the correct question. Its current
+question is shown before moving it. Use **Unpair** on an answer to return it to
+**Unmatched answers**, without changing its text or files. Search both columns
+independently, or filter answers to the selected question. **Unanswered questions**
+and **unmatched answers** are different queues.
+
+**Unpair all answers** only clears relationships; it does not split groups or
+replace edited text. To also remove existing bundling, expand **Start fresh:
+separate originals and unpair everything**. Review the displayed before/after
+text, then confirm **Save recovery copy and start fresh**:
+
+- Groups containing several original messages become individual question/answer
+  entries using each original's text and timestamp.
+- **Edited wording in those combined groups is replaced.** Single-message edits
+  and manual entries without originals remain intact.
+- All answers become unmatched. Existing exclusions and original messages are
+  preserved. Files with no unambiguous successor become unattached rather than
+  being assigned to an arbitrary message.
+- Eligible, non-excluded originals that were previously unassigned become
+  individual cards too. Special events, missing dates, and recovery items stay
+  in Original message tools. Independently detached files stay in the file picker.
+- A private JSON recovery snapshot containing the previous cleanup records is
+  written and flushed to `CALDER_DATA_DIR\cleanup-recovery\<owner-id>\` first.
+  If writing it fails, reset does not proceed. The success notice identifies it.
+  Keep this snapshot for recovery of earlier text and assignments; there is no
+  one-click restore UI. It references existing private media rather than copying
+  file bytes, so it is not a substitute for backing up your data folder.
+- Reset never runs on page load or during migration. Repeating it does not create
+  extra copies of already-separated sources.
+
+New imports now leave all eligible messages separate and answers unmatched.
+Messages with unknown senders, missing dates, or undecodable originals remain
+flagged in **Original message tools**. Reply links remain optional suggestions
+under **Reply pairing suggestions**; applying them always requires your selection.
+
+### Attachments
+
+Use **Edit / Attach files** on a question or answer card. **Attach existing file**
+opens a searchable picker for unattached files, or all other files. Choosing an
+already-assigned file moves only that file; it does not move its original message
+or other attachments. **Move** chooses another question/answer, and **Detach**
+returns a file to the unattached picker without deleting it.
+
+**Upload files to this question/answer** accepts multiple new files. To create an
+attachment-only entry, use **+ Add question** or **+ Add answer**, set its date and
+timestamp, then **Upload files and save new entry**. The blank entry and files are
+saved together, with no placeholder text required. Save or cancel existing text
+edits before changing matches or files. Assigned files also appear in Collection.
+
+Uploads stream to temporary disk files and then private storage, with progress
+shown in the browser. There is no application-level file-size cap; available
+disk space, browser/network behavior, and server limits still apply. Keep the
+page open until saving finishes. Errors and stale-tab conflicts are displayed,
+not treated as successful uploads. After a lost connection, reload to check
+whether files were saved before retrying. Other file formats download; only
+supported raster images preview inline. Detaching does not permanently erase
+uploaded files.
+
+The command selects the sole existing local account; use `--username` if needed.
+Only import exports of this same conversation: source identity currently uses
+the chat row ID and message row ID, not a cross-device conversation identifier.
+Re-imports preserve cleaned text, assignments, exclusions, and manually entered
+dates. A richer export can recover placeholder originals without changing their
+existing assignments or cleaned text.
+
+- **Questions:** search by text/date, review unanswered questions or days with
+  multiple questions, and open a question to edit its cleaned text, date, or sent
+  timestamp. Use **Edit / Attach files** on an answer to edit its text; matching
+  does not require opening the editor.
+- **Combine groups:** merge a question into another question (moving its answers
+  and sources), or an answer into another answer. Cleaned text is appended,
+  source messages move, and the old entry is excluded. This is not an automatic
+  undoable merge; its old cleaned text remains available in the excluded entry.
+- **Original message tools:** choose **Your questions**, **His answers**, or
+  **Unknown sender**, then filter unassigned messages or items needing review. Select
+  messages, and create a question/answer from the selection or assign them to
+  the current entry. Assigning/detaching sources deliberately does not overwrite
+  manually corrected text. **Copy active originals into text** explicitly
+  rebuilds the editor text; save it afterward. Review old groups after moving
+  their sources, and exclude obsolete cleaned entries separately.
+  Your source messages can only form questions; his can only form answers.
+  Consecutive questions stay separate until you explicitly combine them.
+- **Exclude, don't erase:** questions and individual answers can be excluded and
+  restored. Excluded answers appear beneath their question; excluded questions
+  have their own filter. A question's exclusion also hides its answers from
+  active coverage. Exclude or restore entries directly from the question and
+  answer lists in Cleanup. Source exclusions have a separate inbox filter;
+  excluding a source does not erase words already copied into cleaned text.
+- **Missing days:** the first import fixes the initial range to its first/last
+  question dates in `America/Toronto`. Adjust the range to your actual daily
+  question series, then click a missing date to add a question. Moving/excluding
+  edge questions does not silently shorten the range. Question dates are
+  independent of sent timestamps, so late-night/late-sent questions can be
+  assigned to their intended day. Timezone changes apply to future imports and
+  source-derived groups, not previously reviewed dates.
+
+Original message contents are retained in SQLite, and imported media is copied
+into private storage. Your export files are never edited. Legacy exports without
+`messages.json` can only recover skipped messages' IDs/review flags: these appear
+as recovery items, not invented content. Re-export using the updated extractor,
+or add missing contents manually. Raster-image previews and original attachment
+downloads remain private; other formats can be downloaded in their original form.
+
+### Correct older chronological pairings
+
+1. Run the updated exporter against the same encrypted backup into a **new**
+   export folder, using the existing extraction instructions. The backup must
+   contain the reply links; old JSON exports cannot reconstruct discarded links.
+2. In **Cleanup > Import a local export**, import that new folder. Re-import adds
+   GUID/thread metadata to existing source records without replacing their text,
+   timestamps, media, exclusions, or current assignments.
+3. Expand **Reply pairing suggestions**. Each proposed correction shows the current
+   question and the explicitly linked question. Select the answers to move and
+   click **Apply selected reply corrections**. Only the parent question changes;
+   cleaned answer text, dates, and originals remain unchanged.
+4. Review **Answers > Unmatched answers** on the board for unresolved cases.
+   Select an answer and match it directly to a question. Use **Original message
+   tools > His answers > Needs review** for source issues.
+
+The exporter retains `guid`, `thread_originator_guid`, `thread_originator_part`,
+and `reply_to_guid` when present. Only `thread_originator_guid` identifies inline
+reply relationships: `reply_to_guid` may encode display order and is not used as
+pairing evidence. Links to other answers are followed back to your question.
+Missing targets, duplicate GUIDs, cycles, and unknown senders are not guessed.
+New packages retain interchange format version 1 and declare `pairing_version: 2`;
+older exports remain importable, but their chronological pairings are not applied.
+Combined answers are only offered as explicit correction suggestions when all their sources
+agree on one active question. Excluded sources/answers are not auto-corrected.
+Previously detached sources stay detached on re-import.
+
+Changes save to the PC, not browser storage. Stale-tab writes are rejected:
+reload before retrying, preserving any unsaved text elsewhere first. Automated
+backup/restore and final-library publication are not part of this workspace.
+Keep the encrypted phone backup and original exports.
+
 ## Development and validation
 
 ```powershell
 uv run python server\manage.py check
 uv run python server\manage.py makemigrations --check --dry-run
 uv run python server\manage.py test library
-uv run ruff check server
+uv run ruff check server export.py tests
+uv run python -m unittest discover -s tests -p "test_export.py"
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd test

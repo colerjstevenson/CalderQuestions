@@ -7,6 +7,11 @@ import { AuthProvider } from './AuthProvider'
 const user = { id: 1, username: 'owner' }
 const anonymous = { user: null, csrfToken: 'anonymous-token' }
 const signedIn = { user, csrfToken: 'rotated-token' }
+const workspace = {
+  revision: 0, timezone: 'America/Toronto', start: '', end: '',
+  missingDays: [], multipleDays: {}, duplicateQuestionCount: 0,
+  exports: [], entries: [], messages: [], attachments: [],
+}
 
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
@@ -27,7 +32,7 @@ describe('local sign-in', () => {
     const fetchMock = setup((url) => {
       if (url === '/api/login/') { active = true; return response(signedIn) }
       if (url === '/api/logout/') { active = false; return response(anonymous) }
-      if (url === '/api/questions/') return response({ questions: [] })
+      if (url === '/api/cleanup/') return response(workspace)
       return response(active ? signedIn : anonymous)
     })
     const actions = userEvent.setup()
@@ -35,7 +40,7 @@ describe('local sign-in', () => {
     await actions.type(screen.getByLabelText('Username'), 'owner')
     await actions.type(screen.getByLabelText('Password'), 'fixture-password')
     await actions.click(screen.getByRole('button', { name: 'Sign in' }))
-    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    await screen.findByRole('heading', { name: 'Your collection' })
     expect(fetchMock).toHaveBeenCalledWith('/api/login/', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ 'X-CSRFToken': 'anonymous-token' }),
@@ -47,9 +52,25 @@ describe('local sign-in', () => {
   })
 
   it('restores an existing session without showing the sign-in form', async () => {
-    setup((url) => response(url === '/api/questions/' ? { questions: [] } : signedIn))
-    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    setup((url) => response(url === '/api/cleanup/' ? workspace : signedIn))
+    await screen.findByRole('heading', { name: 'Your collection' })
     expect(screen.queryByLabelText('Password')).toBeNull()
+  })
+
+  it('opens cleanup separately and protects unsaved edits when switching tabs', async () => {
+    setup((url) => response(url === '/api/cleanup/' ? workspace : signedIn))
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByRole('button', { name: 'Cleanup' }))
+    await screen.findByRole('heading', { name: 'Questions' })
+    await actions.click(screen.getByRole('button', { name: '+ Add question' }))
+    expect((screen.getByRole('button', { name: 'Collection' }) as HTMLButtonElement).disabled).toBe(true)
+    await actions.type(screen.getByLabelText('Cleaned text'), 'Unsaved question')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await actions.click(screen.getByRole('button', { name: 'Cancel' }))
+    vi.restoreAllMocks()
+    await actions.click(screen.getByRole('button', { name: 'Collection' }))
+    await screen.findByRole('heading', { name: 'Your collection' })
   })
 
   it('shows invalid credentials and throttling errors without losing the username', async () => {
@@ -67,7 +88,7 @@ describe('local sign-in', () => {
   })
 
   it('returns to sign-in when the protected session expires', async () => {
-    setup((url) => url === '/api/questions/'
+    setup((url) => url === '/api/cleanup/'
       ? response({ error: 'Your session has ended.' }, 401) : response(signedIn))
     await screen.findByRole('heading', { name: 'Welcome back' })
     expect(screen.getByRole('alert').textContent).toContain('session has ended')
@@ -82,11 +103,11 @@ describe('local sign-in', () => {
 
   it('does not claim sign-out succeeded when the server cannot be reached', async () => {
     setup((url) => {
-      if (url === '/api/questions/') return response({ questions: [] })
+      if (url === '/api/cleanup/') return response(workspace)
       if (url === '/api/logout/') return response({ error: 'Sign-out failed.' }, 500)
       return response(signedIn)
     })
-    await screen.findByRole('heading', { name: 'Your private space is ready' })
+    await screen.findByRole('heading', { name: 'Your collection' })
     await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Sign-out failed'))
     expect(screen.queryByLabelText('Password')).toBeNull()

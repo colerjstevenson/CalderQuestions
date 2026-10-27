@@ -9,7 +9,7 @@
 .card form button { margin-top: .8rem; }
 .card > :last-child { margin-bottom: 0; }
 .error { border-left: 3px solid #d62e4b; padding: .7rem; background: #d62e4b12; overflow-wrap: anywhere; }
-.library { width: min(100% - 2rem, 960px); margin: 3rem auto; }
+.library { width: min(100% - 2rem, 1320px); margin: 3rem auto; }
 .library header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .secondary { background: var(--surface); color: inherit; border: 1px solid var(--border); white-space: nowrap; }
 .secondary:hover { background: #1762d815; }
@@ -17,3 +17,4 @@
 .questions li { border-top: 1px solid var(--border); padding-top: 1rem; }
 .questions p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .questions time { font-size: .8rem; color: var(--muted); }
+.workspace-nav { display: flex; gap: .6rem; margin: 1.5rem 0; }
