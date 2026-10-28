@@ -12,7 +12,7 @@ vi.mock('./lib/png', async importOriginal => ({
 
 const question: CleanupEntry = {
   id: 'question-1', kind: 'question', parent: '', text: 'Question text\nSecond line',
-  sentAt: '2026-03-08T04:30:00Z', day: '2026-03-07', excluded: false,
+  sentAt: '2026-03-08T04:30:00Z', day: '2026-03-07', excluded: false, favorite: false, tags: [],
 }
 const answer: CleanupEntry = {
   ...question, id: 'answer-1', kind: 'answer', parent: question.id, text: 'First answer',

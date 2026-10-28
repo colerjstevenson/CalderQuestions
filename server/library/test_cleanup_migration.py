@@ -6,12 +6,51 @@ from django.test import TransactionTestCase
 
 
 class CleanupMigrationTests(TransactionTestCase):
+    def test_metadata_defaults_preserve_existing_questions_and_answers(self):
+        old = [("library", "0003_cleanup_matching_attachments")]
+        new = [("library", "0004_question_metadata")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(old)
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(new))
+        apps = executor.loader.project_state(old).apps
+        owner = apps.get_model("auth", "User").objects.create(username="metadata-migration")
+        Entry = apps.get_model("library", "CleanupEntry")
+        question = Entry.objects.create(
+            owner_id=owner.pk,
+            kind="question",
+            text="Unchanged",
+            day=date(2026, 3, 8),
+            sent_at=datetime(2026, 3, 8, tzinfo=timezone.utc),
+        )
+        answer = Entry.objects.create(
+            owner_id=owner.pk,
+            kind="answer",
+            parent_id=question.pk,
+            text="Reply",
+            day=question.day,
+            sent_at=question.sent_at,
+        )
+        executor = MigrationExecutor(connection)
+        executor.migrate(new)
+        apps = executor.loader.project_state(new).apps
+        Entry = apps.get_model("library", "CleanupEntry")
+        for previous in (question, answer):
+            entry = Entry.objects.get(pk=previous.pk)
+            self.assertFalse(entry.favorite)
+            self.assertEqual(entry.tags.count(), 0)
+            self.assertEqual(entry.text, previous.text)
+            self.assertEqual(entry.sent_at, previous.sent_at)
+            self.assertEqual(entry.day, previous.day)
+            self.assertEqual(entry.parent_id, previous.parent_id)
+
     def test_existing_media_is_backfilled_without_changing_pairings(self):
         old = [("library", "0002_cleanupentry_cleanupworkspace_rawmessage_and_more")]
         new = [("library", "0003_cleanup_matching_attachments")]
         executor = MigrationExecutor(connection)
         executor.migrate(old)
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(new))
+        self.addCleanup(
+            lambda: MigrationExecutor(connection).migrate([("library", "0004_question_metadata")])
+        )
         apps = executor.loader.project_state(old).apps
         owner = apps.get_model("auth", "User").objects.create(username="migration-user")
         Entry = apps.get_model("library", "CleanupEntry")

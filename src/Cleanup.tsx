@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from './auth/useAuth'
 import { ApiError, getCleanup, saveCleanup, uploadCleanup } from './lib/api'
 import type { CleanupEntry, CleanupWorkspace, RawMessage } from './lib/api'
 import { AttachmentEditor, AttachmentList } from './CleanupAttachments'
 import { MatchingBoard } from './MatchingBoard'
 import { PngExportDialog } from './PngExportDialog'
+import { QuestionDetail } from './QuestionDetail'
+import { Stats } from './Stats'
+import { QuestionTags } from './QuestionTags'
+import { routeHash } from './workspaceRoute'
+import type { WorkspaceView } from './workspaceRoute'
 import './Cleanup.css'
 
 type Draft = Pick<CleanupEntry, 'text' | 'day' | 'sentAt' | 'kind' | 'parent'>
@@ -58,8 +63,10 @@ function RawCard({ raw, checked, onCheck, group, replyQuestion, onOpenQuestion }
   </article>
 }
 
-export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
-  onDirtyChange?: (dirty: boolean) => void; view?: 'collection' | 'cleanup'
+export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOpenQuestion, onBack, onDetailStateChange }: {
+  onDirtyChange?: (dirty: boolean) => void; view?: WorkspaceView
+  questionId?: string; onOpenQuestion?: (id: string) => void; onBack?: () => void
+  onDetailStateChange?: (dirty: boolean, saving: boolean) => void
 }) {
   const auth = useAuth()
   const [workspace, setWorkspace] = useState<CleanupWorkspace | null>(null)
@@ -73,10 +80,18 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
   const [rawFilter, setRawFilter] = useState('unassigned')
   const [sender, setSender] = useState('answer')
   const [correctionIds, setCorrectionIds] = useState<string[]>([])
-  const [collectionSearch, setCollectionSearch] = useState('')
-  const [collectionLimit, setCollectionLimit] = useState(50)
+  const [lists, setLists] = useState({
+    collection: { search: '', limit: 50, unanswered: false, tags: [] as string[] },
+    favorites: { search: '', limit: 50, unanswered: false, tags: [] as string[] },
+  })
+  const listView = view === 'favorites' ? 'favorites' : 'collection'
+  const list = lists[listView]
+  const collectionSearch = list.search
+  const collectionLimit = list.limit
+  const unansweredOnly = list.unanswered
+  const updateList = (changes: Partial<typeof list>) => setLists(old => ({ ...old, [listView]: { ...old[listView], ...changes } }))
   const [pngQuestion, setPngQuestion] = useState<CleanupEntry | null>(null)
-  const [unansweredOnly, setUnansweredOnly] = useState(false)
+  const [tagQuestion, setTagQuestion] = useState('')
   const [rawSearch, setRawSearch] = useState('')
   const [checked, setChecked] = useState<string[]>([])
   const [target, setTarget] = useState('')
@@ -84,6 +99,14 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
   const [range, setRange] = useState({ start: '', end: '', timezone: 'America/Toronto' })
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const expire = auth.expire
+  const quickSaving = useRef(false)
+  const [localQuestion, setLocalQuestion] = useState('')
+  const [detailDirty, setDetailDirty] = useState(false)
+  const [detailSaving, setDetailSaving] = useState(false)
+  const [previousView, setPreviousView] = useState(view)
+  const reportDetail = useCallback((dirty: boolean, saving: boolean) => {
+    setDetailDirty(dirty); setDetailSaving(saving); onDetailStateChange?.(dirty, saving)
+  }, [onDetailStateChange])
 
   const failure = useCallback((reason: unknown) => {
     if (reason instanceof ApiError && reason.status === 401) expire()
@@ -103,11 +126,28 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
     return () => { active = false }
   }, [accept, failure])
   useEffect(() => {
-    if (!dirty && uploadProgress === null) return
+    if (!dirty && uploadProgress === null && !detailDirty && !detailSaving) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, uploadProgress])
+  }, [dirty, uploadProgress, detailDirty, detailSaving])
+  if (previousView !== view) {
+    setPreviousView(view)
+    if (previousView === 'cleanup') {
+      setDirty(false); setDraft(null); setEditing(false)
+    }
+  }
+
+  async function quickSave(changes: Record<string, unknown>): Promise<boolean> {
+    if (!workspace || !auth.session || quickSaving.current) return false
+    quickSaving.current = true; setBusy(true); setError(''); setNotice('')
+    try {
+      accept(await saveCleanup(workspace.revision, auth.session.csrfToken, changes))
+      setNotice('Question updated.')
+      return true
+    } catch (reason) { failure(reason); return false }
+    finally { quickSaving.current = false; setBusy(false) }
+  }
 
   async function reload() {
     if (dirty && !window.confirm('Discard unsaved text changes and reload?')) return
@@ -260,24 +300,70 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
   const combined = workspace.entries.filter(entry => (sourceCounts.get(entry.id) || 0) > 1)
   const pairedCount = workspace.entries.filter(entry => entry.kind === 'answer' && entry.parent).length
   const filesFor = (id: string) => workspace.attachments.filter(item => item.entry === id)
-  if (view === 'collection') {
+  if (view === 'stats') {
+    return <Stats entries={workspace.entries} tags={workspace.tags} timezone={workspace.timezone}
+      questionHref={id => `#collection/questions/${id}`}
+      onOpenQuestion={onOpenQuestion} />
+  }
+  if (view !== 'cleanup' && (questionId || localQuestion)) {
+    return <QuestionDetail key={questionId || localQuestion} id={questionId || localQuestion}
+      workspace={workspace} onAccept={accept} onStateChange={reportDetail}
+      onBack={() => {
+        if (onBack) onBack()
+        else if (!detailSaving && (!detailDirty || window.confirm('Discard all unsaved changes and leave this page?'))) setLocalQuestion('')
+      }} />
+  }
+  if (view !== 'cleanup') {
     const visible = activeQuestions.filter(q => {
       const answers = (answersByQuestion.get(q.id) || []).filter(a => !a.excluded)
-      return (!unansweredOnly || !answers.length) && `${q.day} ${q.text} ${answers.map(a => a.text).join(' ')}`
+      return (view !== 'favorites' || q.favorite) && list.tags.every(tag => q.tags.includes(tag))
+        && (!unansweredOnly || !answers.length) && `${q.day} ${q.text} ${answers.map(a => a.text).join(' ')}`
         .toLowerCase().includes(collectionSearch.toLowerCase())
     })
     return <section className="cleanup">
-      <h2>Your collection</h2>
-      <p className="muted">Read-only preview of your cleaned questions and answers. Make corrections in Cleanup.
+      <h2>{view === 'favorites' ? 'Your favorites' : 'Your collection'}</h2>
+      <p className="muted">Open a question to view all details and edit. Favorites and tags on cards save immediately.
         {' '}{workspace.entries.filter(entry => entry.kind === 'answer' && !entry.excluded && !entry.parent).length} unmatched answers remain in Cleanup.</p>
+      {error && <div role="alert" className="error">{error}
+        <button className="secondary" disabled={busy} onClick={() => void reload()}>Reload workspace</button>
+      </div>}
+      {notice && <p role="status" className="success">{notice}</p>}
+      {busy && <p role="status">Saving question changes...</p>}
       <label>Search collection<input value={collectionSearch}
-        onChange={e => { setCollectionSearch(e.target.value); setCollectionLimit(50) }} /></label>
+        onChange={e => updateList({ search: e.target.value, limit: 50 })} /></label>
       <label className="raw-check"><input type="checkbox" checked={unansweredOnly}
-        onChange={e => { setUnansweredOnly(e.target.checked); setCollectionLimit(50) }} /> Unanswered only</label>
+        onChange={e => updateList({ unanswered: e.target.checked, limit: 50 })} /> Unanswered only</label>
+      <details className="tag-filters"><summary>Filter by tags (match all selected)</summary>
+        {!workspace.tags.length && <p>No tags yet. Create one on a question below.</p>}
+        {workspace.tags.map(tag => <label className="raw-check" key={tag.id}>
+          <input type="checkbox" checked={list.tags.includes(tag.id)} onChange={event => updateList({
+            tags: event.target.checked ? [...list.tags, tag.id] : list.tags.filter(id => id !== tag.id), limit: 50,
+          })} />{tag.name}
+        </label>)}
+      </details>
       <p className="small muted">{visible.length} questions</p>
       {visible.slice(0, collectionLimit).map(q => <article className="panel" key={q.id}>
         <div className="collection-card-heading">
           <p className="eyebrow">Your question · {q.day}</p>
+          <div className="collection-card-actions">
+          <button className="secondary collection-icon favorite-toggle" aria-pressed={q.favorite} disabled={busy}
+            aria-label={`${q.favorite ? 'Remove from' : 'Add to'} favorites: ${q.text || q.day}`}
+            title={q.favorite ? 'Remove from favorites' : 'Add to favorites'}
+            onClick={() => void quickSave({ action: 'favorite', id: q.id, favorite: !q.favorite })}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill={q.favorite ? 'currentColor' : 'none'}
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" />
+            </svg>
+          </button>
+          <button className="secondary collection-icon" aria-label={`Tags: ${q.text || q.day}`}
+            aria-expanded={tagQuestion === q.id} aria-controls={`question-tags-${q.id}`} title="Manage tags"
+            onClick={() => setTagQuestion(current => current === q.id ? '' : q.id)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 13 13 20a2 2 0 0 1-2.8 0L3 12.8V3h9.8L20 10.2a2 2 0 0 1 0 2.8Z" />
+              <circle cx="7.5" cy="7.5" r="1" />
+            </svg>
+          </button>
           <button className="secondary collection-export" onClick={() => setPngQuestion(q)}
             aria-label={`Export PNG: ${q.text || q.day}`} title="Export PNG">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -285,8 +371,22 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
               <path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5" />
             </svg>
           </button>
+          </div>
         </div>
-        <p className="message-text">{q.text || 'Attachment-only question'}</p>
+        <a className="question-detail-link message-text" href={routeHash({ view, question: q.id })}
+          onClick={event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            if (busy) return
+            if (onOpenQuestion) onOpenQuestion(q.id)
+            else setLocalQuestion(q.id)
+          }}>{q.text || 'Attachment-only question'}</a>
+        {q.tags.length > 0 && <p className="small muted">Tags: {q.tags.map(id => workspace.tags.find(tag => tag.id === id)?.name).join(', ')}</p>}
+        <div id={`question-tags-${q.id}`} hidden={tagQuestion !== q.id}>
+          <QuestionTags tags={workspace.tags} selected={q.tags.map(id => ({ id }))} disabled={busy}
+            onAdd={tag => quickSave({ action: 'tag-add', id: q.id, ...('id' in tag ? { tag: tag.id } : { name: tag.name }) })}
+            onRemove={tag => { if ('id' in tag) void quickSave({ action: 'tag-remove', id: q.id, tag: tag.id }) }} />
+        </div>
         <AttachmentList items={filesFor(q.id)} />
         {(answersByQuestion.get(q.id) || []).filter(a => !a.excluded).map(a => <div className="collection-answer" key={a.id}>
           <p className="eyebrow">His answer · {new Date(a.sentAt).toLocaleString()}</p>
@@ -296,8 +396,10 @@ export function Cleanup({ onDirtyChange, view = 'cleanup' }: {
         {!(answersByQuestion.get(q.id) || []).some(a => !a.excluded) && <p className="muted">Unanswered</p>}
       </article>)}
       {visible.length > collectionLimit && <button className="secondary"
-        onClick={() => setCollectionLimit(limit => limit + 50)}>Show more questions</button>}
-      {!visible.length && <p>No questions match this view. Import or review your messages in Cleanup.</p>}
+        onClick={() => updateList({ limit: collectionLimit + 50 })}>Show more questions</button>}
+      {!visible.length && <p>{view === 'favorites'
+        ? 'No favorites match this view. Favorite questions in Collection, or clear your filters.'
+        : 'No questions match this view. Import or review your messages in Cleanup.'}</p>}
       {pngQuestion && <PngExportDialog key={pngQuestion.id} question={pngQuestion}
         entries={workspace.entries} attachments={workspace.attachments} timezone={workspace.timezone}
         onClose={() => setPngQuestion(null)} />}

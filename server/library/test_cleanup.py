@@ -113,11 +113,15 @@ class CleanupTests(TestCase):
             ).status_code,
             200,
         )
+        self.post("favorite", id=str(entry.id), favorite=True)
+        self.post("tag-add", id=str(entry.id), name="Retained")
         self.post("assign", ids=[str(raw.id)], target="")
         self.imported()
         entry.refresh_from_db()
         raw.refresh_from_db()
         self.assertEqual(entry.text, "Corrected")
+        self.assertTrue(entry.favorite)
+        self.assertEqual(list(entry.tags.values_list("name", flat=True)), ["Retained"])
         self.assertIsNone(raw.entry_id)
         self.assertEqual(raw.original["text"], "First question")
         self.assertEqual(CleanupEntry.objects.count(), 3)

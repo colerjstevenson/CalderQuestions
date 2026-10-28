@@ -14,11 +14,11 @@ function fixture(): CleanupWorkspace {
   return {
     revision: 3, timezone: 'America/Toronto', start: '2026-03-07', end: '2026-03-09',
     missingDays: ['2026-03-08'], multipleDays: {}, duplicateQuestionCount: 0,
-    exports: ['fixture-export'], attachments: [],
+    exports: ['fixture-export'], attachments: [], tags: [],
     entries: [
-      { id: 'q1', kind: 'question', parent: '', text: 'First question', day: '2026-03-07', sentAt: '2026-03-08T04:30:00Z', excluded: false },
-      { id: 'q2', kind: 'question', parent: '', text: 'Second question', day: '2026-03-09', sentAt: '2026-03-09T14:00:00Z', excluded: false },
-      { id: 'a1', kind: 'answer', parent: 'q1', text: 'Original answer', day: '2026-03-08', sentAt: '2026-03-08T08:30:00Z', excluded: false },
+      { id: 'q1', kind: 'question', parent: '', text: 'First question', day: '2026-03-07', sentAt: '2026-03-08T04:30:00Z', excluded: false, favorite: false, tags: [] },
+      { id: 'q2', kind: 'question', parent: '', text: 'Second question', day: '2026-03-09', sentAt: '2026-03-09T14:00:00Z', excluded: false, favorite: false, tags: [] },
+      { id: 'a1', kind: 'answer', parent: 'q1', text: 'Original answer', day: '2026-03-08', sentAt: '2026-03-08T08:30:00Z', excluded: false, favorite: false, tags: [] },
     ],
     messages: [
       { id: 'm1', sourceId: '1', namespace: 'fixture', entry: 'q1', original: { text: 'Original question', timestamp: '2026-03-08T04:30:00Z', is_from_me: true }, issues: [], excluded: false, media: [] },

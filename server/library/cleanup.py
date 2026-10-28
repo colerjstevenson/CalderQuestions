@@ -17,7 +17,8 @@ from django.http import FileResponse, JsonResponse
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .models import CleanupAttachment, CleanupEntry, CleanupWorkspace, RawMessage
+from .models import CleanupAttachment, CleanupEntry, CleanupTag, CleanupWorkspace, RawMessage
+from .question_metadata import merge_metadata, named_tag, owned_tag, require_question
 from .replies import resolve_replies
 from .storage import media_path
 from .views import error, private
@@ -166,7 +167,7 @@ def reply_review(entries, messages):
 
 
 def snapshot(owner, workspace):
-    entries = list(CleanupEntry.objects.filter(owner=owner))
+    entries = list(CleanupEntry.objects.filter(owner=owner).prefetch_related("tags"))
     messages = list(RawMessage.objects.filter(owner=owner))
     matches, corrections = reply_review(entries, messages)
     duplicate_groups = duplicate_question_groups(entries)
@@ -201,6 +202,10 @@ def snapshot(owner, workspace):
         "multipleDays": {day: ids for day, ids in days.items() if len(ids) > 1},
         "duplicateQuestionCount": sum(len(group) - 1 for group in duplicate_groups),
         "exports": exports,
+        "tags": [
+            {"id": str(tag.id), "name": tag.name}
+            for tag in CleanupTag.objects.filter(owner=owner)
+        ],
         "replyCorrections": corrections,
         "attachments": [
             {
@@ -222,6 +227,8 @@ def snapshot(owner, workspace):
                 "sentAt": e.sent_at.isoformat(),
                 "day": e.day.isoformat(),
                 "excluded": e.excluded,
+                "favorite": e.favorite,
+                "tags": [str(tag.id) for tag in e.tags.all()],
             }
             for e in entries
         ],
@@ -432,6 +439,7 @@ def reset_to_originals(owner, workspace):
         *CleanupEntry.objects.filter(owner=owner),
         *RawMessage.objects.filter(owner=owner),
         *CleanupAttachment.objects.filter(owner=owner),
+        *CleanupTag.objects.filter(owner=owner),
     ]
     recovery_data = json.loads(serializers.serialize("json", records))
     recovery_data[0]["fields"]["revision"] -= 1
@@ -466,6 +474,10 @@ def reset_to_originals(owner, workspace):
             destination.day = sent_at.astimezone(ZoneInfo(workspace.timezone)).date()
             destination.excluded = was_excluded or raw.excluded
             destination.save()
+            if destination.kind == "answer":
+                destination.favorite = False
+                destination.tags.clear()
+                destination.save()
             raw.entry = destination
             raw.save()
             assignments[raw.pk] = destination
@@ -489,11 +501,29 @@ def mutate(owner, workspace, body):
     action = body.get("action")
     if action == "import":
         import_export(owner, workspace, body.get("export"))
+    elif action in ("favorite", "tag-add", "tag-remove"):
+        entry = owned_entry(owner, body.get("id"))
+        require_question(entry)
+        if action == "favorite":
+            if type(body.get("favorite")) is not bool:
+                raise ValidationError("Supply the favorite state.")
+            entry.favorite = body["favorite"]
+            entry.save()
+        elif action == "tag-add":
+            tag = (
+                owned_tag(owner, body["tag"])
+                if body.get("tag")
+                else named_tag(owner, body.get("name"))
+            )
+            entry.tags.add(tag)
+        else:
+            entry.tags.remove(owned_tag(owner, body.get("tag")))
     elif action == "deduplicate-questions":
         entries = list(CleanupEntry.objects.filter(owner=owner))
         for group in duplicate_question_groups(entries):
             survivor = group[0]
             for duplicate in group[1:]:
+                merge_metadata(duplicate, survivor)
                 for raw in RawMessage.objects.filter(owner=owner, entry=duplicate):
                     raw.entry = survivor
                     raw.save()
@@ -663,6 +693,7 @@ def mutate(owner, workspace, body):
             item.entry = target
             item.save()
         if source.kind == "question":
+            merge_metadata(source, target)
             for answer in CleanupEntry.objects.filter(owner=owner, parent=source):
                 answer.parent = target
                 answer.save()

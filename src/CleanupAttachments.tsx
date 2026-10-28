@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { CleanupAttachment, CleanupEntry } from './lib/api'
 
-export function AttachmentList({ items, compact = false }: {
-  items: CleanupAttachment[]; compact?: boolean
+export function AttachmentList({ items, compact = false, download = false }: {
+  items: CleanupAttachment[]; compact?: boolean; download?: boolean
 }) {
   const [failed, setFailed] = useState<string[]>([])
   return <div className={`attachment-list ${compact ? 'compact' : ''}`}>
@@ -11,7 +11,7 @@ export function AttachmentList({ items, compact = false }: {
         ? <p className="small">Preview unavailable. Download the original below.</p>
         : <img src={`${item.url}?preview=1`} alt={item.name} loading="lazy"
           onError={() => setFailed(ids => [...ids, item.id])} />)}
-      <a className="media-link" href={item.url}>Download {item.name}</a>
+      <a className="media-link" href={item.url} download={download ? item.name : undefined}>Download {item.name}</a>
     </div>)}
   </div>
 }

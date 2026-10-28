@@ -103,6 +103,13 @@ export interface CleanupEntry {
   sentAt: string
   day: string
   excluded: boolean
+  favorite: boolean
+  tags: string[]
+}
+
+export interface CleanupTag {
+  id: string
+  name: string
 }
 
 export interface RawMessage {
@@ -135,6 +142,7 @@ export interface CleanupWorkspace {
   entries: CleanupEntry[]
   messages: RawMessage[]
   attachments: CleanupAttachment[]
+  tags: CleanupTag[]
   recoveryCopy?: string
   replyCorrections?: { id: string; text: string; question: string; fromQuestion: string }[]
 }
@@ -160,7 +168,7 @@ function parseWorkspace(data: unknown): CleanupWorkspace {
     || !Number.isInteger(data.duplicateQuestionCount) || data.duplicateQuestionCount < 0
     || !isRecord(data.multipleDays) || !Object.values(data.multipleDays).every(strings)
     || !Array.isArray(data.entries) || !Array.isArray(data.messages)
-    || !Array.isArray(data.attachments)) {
+    || !Array.isArray(data.attachments) || !Array.isArray(data.tags)) {
     throw new ApiError('Invalid cleanup workspace response.', 502)
   }
   const entries: CleanupEntry[] = data.entries.map((entry: unknown) => {
@@ -168,11 +176,19 @@ function parseWorkspace(data: unknown): CleanupWorkspace {
       || (entry.kind !== 'question' && entry.kind !== 'answer')
       || typeof entry.parent !== 'string' || typeof entry.text !== 'string'
       || typeof entry.sentAt !== 'string' || typeof entry.day !== 'string'
-      || typeof entry.excluded !== 'boolean') throw new ApiError('Invalid cleanup entry.', 502)
+      || typeof entry.excluded !== 'boolean' || typeof entry.favorite !== 'boolean'
+      || !strings(entry.tags)) throw new ApiError('Invalid cleanup entry.', 502)
     return {
       id: entry.id, kind: entry.kind, parent: entry.parent, text: entry.text,
       sentAt: entry.sentAt, day: entry.day, excluded: entry.excluded,
+      favorite: entry.favorite, tags: entry.tags,
     }
+  })
+  const tags = data.tags.map((tag: unknown): CleanupTag => {
+    if (!isRecord(tag) || typeof tag.id !== 'string' || typeof tag.name !== 'string') {
+      throw new ApiError('Invalid question tag.', 502)
+    }
+    return { id: tag.id, name: tag.name }
   })
   const messages: RawMessage[] = data.messages.map((raw: unknown) => {
     if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.sourceId !== 'string'
@@ -225,7 +241,7 @@ function parseWorkspace(data: unknown): CleanupWorkspace {
   return {
     revision: data.revision, timezone: data.timezone, start: data.start, end: data.end,
     missingDays: data.missingDays, exports: data.exports,
-    duplicateQuestionCount: data.duplicateQuestionCount, multipleDays, entries, messages, attachments,
+    duplicateQuestionCount: data.duplicateQuestionCount, multipleDays, entries, messages, attachments, tags,
     recoveryCopy: typeof data.recoveryCopy === 'string' ? data.recoveryCopy : undefined,
     replyCorrections: parseCorrections(data.replyCorrections),
   }
@@ -270,31 +286,59 @@ export function uploadCleanup(
   onProgress: (progress: number) => void,
   newEntry?: Pick<CleanupEntry, 'kind' | 'parent' | 'text' | 'day' | 'sentAt'>,
 ): Promise<CleanupWorkspace> {
+  const body = new FormData()
+  body.append('revision', String(revision))
+  body.append('entry', entry)
+  if (newEntry) body.append('newEntry', JSON.stringify(newEntry))
+  for (const file of files) body.append('files', file)
+  return sendCleanupMultipart('upload', csrfToken, body, onProgress)
+}
+
+export type TagSelection = { id: string } | { name: string }
+export interface QuestionChanges {
+  id: string
+  revision: number
+  entries: Pick<CleanupEntry, 'id' | 'text' | 'day' | 'sentAt' | 'excluded' | 'parent'>[]
+  attachments: { id: string; entry: string }[]
+  uploads: string[]
+  favorite: boolean
+  tags: TagSelection[]
+}
+
+export function saveQuestion(
+  changes: QuestionChanges, csrfToken: string, files: File[],
+  onProgress: (progress: number) => void,
+): Promise<CleanupWorkspace> {
+  const body = new FormData()
+  body.append('changes', JSON.stringify(changes))
+  for (const file of files) body.append('files', file)
+  return sendCleanupMultipart('question-save', csrfToken, body, onProgress)
+}
+
+function sendCleanupMultipart(
+  path: string, csrfToken: string, body: FormData, onProgress: (progress: number) => void,
+): Promise<CleanupWorkspace> {
   return new Promise((resolve, reject) => {
-    const body = new FormData()
-    body.append('revision', String(revision))
-    body.append('entry', entry)
-    if (newEntry) body.append('newEntry', JSON.stringify(newEntry))
-    for (const file of files) body.append('files', file)
+    const operation = path === 'question-save' ? 'Save' : 'Upload'
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', '/api/cleanup/upload/')
+    xhr.open('POST', `/api/cleanup/${path}/`)
     xhr.withCredentials = true
     xhr.setRequestHeader('X-CSRFToken', csrfToken)
     xhr.upload.onprogress = event => {
       if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100))
     }
-    xhr.onerror = () => reject(new ApiError('Upload connection lost. Reload to check whether the files were saved before retrying.', 0))
-    xhr.onabort = () => reject(new ApiError('Upload interrupted. Reload to check saved files before retrying.', 0))
+    xhr.onerror = () => reject(new ApiError(`${operation} connection lost. Reload to check whether changes were saved before retrying.`, 0))
+    xhr.onabort = () => reject(new ApiError(`${operation} interrupted. Reload to check saved changes before retrying.`, 0))
     xhr.onload = () => {
       let data: unknown
       try { data = JSON.parse(xhr.responseText) }
       catch {
-        reject(new ApiError(`Upload failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
+        reject(new ApiError(`${operation} failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
         return
       }
       if (xhr.status < 200 || xhr.status >= 300) {
         reject(new ApiError(isRecord(data) && typeof data.error === 'string'
-          ? data.error : `Upload failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
+          ? data.error : `${operation} failed (${xhr.status}). Check server limits and free disk space.`, xhr.status))
         return
       }
       try { resolve(parseWorkspace(data)) }

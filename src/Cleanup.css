@@ -41,7 +41,21 @@
 .collection-answer { border-left: 3px solid #1762d8; margin: 1rem 0 0 1rem; padding-left: 1rem; }
 .collection-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
 .collection-card-heading .eyebrow { margin-bottom: 0; overflow-wrap: anywhere; }
-.collection-export { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; }
+.collection-card-actions { display: flex; flex-shrink: 0; gap: .35rem; }
+.collection-export, .collection-icon { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; }
+.question-detail-link { display: block; color: inherit; margin: 1rem 0; text-decoration-color: #4384e7; }
+.question-detail-link:focus-visible { outline: 3px solid #6cacf8; outline-offset: 3px; }
+.favorite-toggle[aria-pressed="true"] { border-color: #4384e7; background: #1762d815; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .8rem; }
+.tag-chip { display: inline-flex; gap: .5rem; align-items: center; padding: .3rem .6rem; border: 1px solid var(--border); border-radius: .7rem; overflow-wrap: anywhere; min-width: 0; }
+.tag-chip button { padding: .3rem; }
+.tag-create { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; margin-block: .8rem; }
+.tag-create label { flex: 1 1 180px; margin: 0; }
+.tag-filters { margin-block: 1rem; }
+.detail-heading { position: sticky; top: 0; background: var(--surface); padding: .5rem; z-index: 1; }
+.question-detail dl, .question-detail details, .question-detail .small { overflow-wrap: anywhere; }
+.question-detail dd { margin: .25rem 0 .75rem; }
+.question-detail dt { font-weight: 650; }
 .reply-correction { border: 1px solid var(--border); border-radius: .6rem; padding: .8rem; overflow-wrap: anywhere; }
 .reply-correction .raw-check { margin: 0; }
 .reply-corrections { max-height: 320px; overflow-y: auto; margin-bottom: .8rem; }

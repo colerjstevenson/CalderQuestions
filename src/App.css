@@ -17,4 +17,6 @@
 .questions li { border-top: 1px solid var(--border); padding-top: 1rem; }
 .questions p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .questions time { font-size: .8rem; color: var(--muted); }
-.workspace-nav { display: flex; gap: .6rem; margin: 1.5rem 0; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.5rem 0; }
+.workspace-nav a { border: 1px solid var(--border); border-radius: .7rem; padding: .7rem 1.2rem; color: inherit; text-decoration: none; font-weight: 600; }
+.workspace-nav a[aria-current="page"] { background: #1762d8; color: white; border-color: #1762d8; }

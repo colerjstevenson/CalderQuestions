@@ -10,7 +10,7 @@ const signedIn = { user, csrfToken: 'rotated-token' }
 const workspace = {
   revision: 0, timezone: 'America/Toronto', start: '', end: '',
   missingDays: [], multipleDays: {}, duplicateQuestionCount: 0,
-  exports: [], entries: [], messages: [], attachments: [],
+  exports: [], entries: [], messages: [], attachments: [], tags: [],
 }
 
 function response(data: unknown, status = 200) {
@@ -24,9 +24,26 @@ function setup(handler: (url: string, init?: RequestInit) => Response) {
   return fetchMock
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
 describe('local sign-in', () => {
+  it('supports direct Stats routes and preserves collection search across Stats navigation and browser history', async () => {
+    window.history.replaceState(null, '', '/#stats')
+    setup((url) => response(url === '/api/cleanup/' ? workspace : signedIn))
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Collection stats' })
+    expect(screen.getByRole('button', { name: 'Stats' }).getAttribute('aria-current')).toBe('page')
+    await actions.click(screen.getByRole('button', { name: 'Collection' }))
+    const search = screen.getByLabelText('Search collection')
+    await actions.type(search, 'preserved')
+    await actions.click(screen.getByRole('button', { name: 'Stats' }))
+    window.history.back()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    expect((screen.getByLabelText('Search collection') as HTMLInputElement).value).toBe('preserved')
+    window.history.forward()
+    await screen.findByRole('heading', { name: 'Collection stats' })
+  })
+
   it('signs in with CSRF, clears the password, restores the library and signs out', async () => {
     let active = false
     const fetchMock = setup((url) => {
@@ -65,6 +82,7 @@ describe('local sign-in', () => {
     await screen.findByRole('heading', { name: 'Questions' })
     await actions.click(screen.getByRole('button', { name: '+ Add question' }))
     expect((screen.getByRole('button', { name: 'Collection' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Stats' }) as HTMLButtonElement).disabled).toBe(true)
     await actions.type(screen.getByLabelText('Cleaned text'), 'Unsaved question')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await actions.click(screen.getByRole('button', { name: 'Cancel' }))

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { ApiError, getQuestions, getSession, uploadCleanup } from './api'
+import { ApiError, getQuestions, getSession, saveQuestion, uploadCleanup } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -46,7 +46,7 @@ function uploadTransport(status: number, responseText: string) {
 it('sends multipart uploads with revision, CSRF, credentials, and progress', async () => {
   const state = {
     revision: 4, timezone: 'UTC', start: '', end: '', missingDays: [], exports: [],
-    duplicateQuestionCount: 0, multipleDays: {}, entries: [], messages: [], attachments: [],
+    duplicateQuestionCount: 0, multipleDays: {}, entries: [], messages: [], attachments: [], tags: [],
   }
   const sent = uploadTransport(200, JSON.stringify(state))
   const progress = vi.fn()
@@ -70,4 +70,21 @@ it('reports server upload errors and rejects malformed successes', async () => {
   await expect(uploadCleanup(3, 'csrf', [], '', vi.fn())).rejects.toThrow('Invalid cleanup workspace')
   uploadTransport(0, '')
   await expect(uploadCleanup(3, 'csrf', [], '', vi.fn())).rejects.toThrow('connection lost')
+})
+
+it('sends an atomic detail draft and files with CSRF and rejects stale/uncertain saves', async () => {
+  const changes = {
+    id: 'q1', revision: 3, entries: [], attachments: [{ id: 'file1', entry: '' }],
+    uploads: ['q1'], favorite: true, tags: [{ name: 'New tag' }],
+  }
+  const sent = uploadTransport(409, '{"error":"Workspace changed. Reload."}')
+  await expect(saveQuestion(changes, 'csrf', [new File(['bytes'], 'test.txt')], vi.fn()))
+    .rejects.toThrow('Workspace changed')
+  expect(sent.url).toBe('/api/cleanup/question-save/')
+  expect(sent.csrf).toBe('csrf')
+  expect(sent.credentials).toBe(true)
+  expect(JSON.parse(String(sent.body?.get('changes')))).toEqual(changes)
+  expect(sent.body?.getAll('files')).toHaveLength(1)
+  uploadTransport(0, '')
+  await expect(saveQuestion(changes, 'csrf', [], vi.fn())).rejects.toThrow('Reload to check whether changes were saved')
 })

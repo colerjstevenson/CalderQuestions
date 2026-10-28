@@ -152,6 +152,19 @@ class CleanupWorkspace(OwnedRecord):
         ]
 
 
+class CleanupTag(OwnedRecord):
+    name = models.CharField(max_length=50)
+    normalized_name = models.CharField(max_length=150)
+
+    class Meta:
+        ordering = ["normalized_name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "normalized_name"], name="unique_cleanup_tag_per_owner"
+            )
+        ]
+
+
 class CleanupEntry(OwnedRecord):
     kind = models.CharField(max_length=8, choices=[("question", "Question"), ("answer", "Answer")])
     parent = models.ForeignKey(
@@ -161,6 +174,8 @@ class CleanupEntry(OwnedRecord):
     sent_at = models.DateTimeField()
     day = models.DateField()
     excluded = models.BooleanField(default=False)
+    favorite = models.BooleanField(default=False)
+    tags = models.ManyToManyField(CleanupTag, blank=True)
 
     class Meta:
         ordering = ["day", "sent_at", "id"]

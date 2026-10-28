@@ -20,7 +20,7 @@ describe('PNG renderer', () => {
   it('orders equal-time replies deterministically and never includes other questions or unmatched replies', () => {
     const question: CleanupEntry = {
       id: 'q', kind: 'question', parent: '', text: 'Question', day: '2026-10-27',
-      sentAt: '2026-10-27T14:00:00Z', excluded: false,
+      sentAt: '2026-10-27T14:00:00Z', excluded: false, favorite: false, tags: [],
     }
     const answer: CleanupEntry = { ...question, id: 'b', kind: 'answer', parent: 'q' }
     const entries = [answer, { ...answer, id: 'a' }, { ...answer, id: 'excluded', excluded: true },

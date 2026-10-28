@@ -21,10 +21,93 @@ reviewed collection into the final library remains future work.
 with a local, exact-image preview, optional answers/timestamps/attachments, and
 Light, Dark, or Transparent backgrounds. See [PNG export](#png-export).
 
-The **Collection** tab is a read-only preview of cleaned staging data; **Cleanup**
-contains the review/edit tools. Newly imported answers start unmatched, one entry
+The **Collection** and **Favorites** tabs show cleaned staging data. Open a question
+to view and edit its full details; **Cleanup** contains import, matching, and
+new-entry tools. Newly imported answers start unmatched, one entry
 per eligible original message. Explicit iMessage thread links are suggestions
 only; neither message order nor reply metadata silently assigns answers.
+
+## Question details, favorites, and tags
+
+- Click a question's text in Collection or Favorites for a linkable detail page.
+  It shows full question/answer text, dates, exact timestamps, attachments,
+  inclusion status, IDs, and expandable imported-message references. Excluded
+  linked answers are shown explicitly. Back to list preserves that list's search
+  and filters during in-app navigation; browser Back/Forward also works.
+- Choose **Edit** in the top-right corner, then **Save** or **Discard**. All changes
+  in that edit session save together: question and answer edits, inclusion,
+  answer matching, attachment assignments/uploads, favorites, and tags.
+  New files stay pending in the browser until Save. Discard writes nothing.
+  Unsaved changes trigger a warning before leaving; saving blocks navigation.
+- IDs, original imported messages, and file storage/provenance metadata remain
+  read-only. Move or unlink existing answers, or attach an unmatched answer.
+  Create new questions/answers in Cleanup. Detaching a file preserves the
+  stored file for reuse; it does not delete it.
+- Sent timestamps must include `Z` or an explicit offset. Changing a timestamp
+  automatically derives its assigned date in the workspace timezone, including
+  daylight-saving changes. Date-only corrections are also allowed when the
+  timestamp is unchanged. Existing Cleanup date controls are unchanged.
+- Use the **star icon** at the top-right of a Collection card to favorite a question. The separate
+  **Favorites** tab lists active favorite questions. Card favorite toggles and
+  tag changes save immediately; those controls in the detail editor instead
+  follow Save / Discard.
+- Use a card's top-right **tag icon** to open its Tags controls, choose an existing tag or create and apply
+  one inline. Tags are reusable, trimmed, case-insensitive, and limited to 50
+  characters; the first saved spelling is retained. Removing a tag from a
+  question does not delete the reusable tag. Global rename/delete is not included.
+- Both lists have tag filters that match **all selected tags**, combined with
+  text search and the unanswered filter. Collection and Favorites keep separate
+  list state while the app remains open.
+- Exclusion hides a question from both lists without clearing favorites/tags.
+  Question merges and duplicate cleanup preserve favorite status and combine
+  tags on the survivor. Reset-to-originals retains metadata on the surviving
+  question, not newly split entries or a survivor converted into an answer.
+  Recovery snapshots include the tag definitions and assignments.
+- Save conflicts never silently overwrite another tab. Errors retain the detail
+  draft and offer an explicitly confirmed reload. If a connection is lost during
+  Save, reload and inspect the saved state before retrying.
+
+Existing installations: run `uv run python server\manage.py migrate` and
+`npm.cmd run build`, then restart the server. Existing entries start with no
+favorites or tags; imported originals are unchanged.
+
+## Collection stats
+
+The **Stats** tab is available in both the private app and the static site. It
+summarizes the entire saved Collection, independently of search, tag filters, or
+Favorites. Excluded questions/answers, unmatched answers, and answers belonging
+to excluded questions do not count. A combined cleaned entry counts once.
+Static statistics describe only the exported snapshot; they never call the API.
+
+- See question/answer totals, answered and unanswered question counts, the
+  answered percentage, and average answers per question (including unanswered
+  questions in the denominator).
+- Question and answer word summaries show totals, averages, and linked
+  shortest/longest entries. Words are whitespace-separated tokens containing a
+  letter or number; punctuation-only and emoji-only tokens do not count.
+  Attachment-only entries count as zero words, but **Shortest answer** skips
+  zero-word answers (showing **No data** if none have words). Totals, averages,
+  and histograms still include them. Ties show the earliest entry
+  and the number tied. Undefined values show **No data**.
+- Separate question and answer length histograms show the all-time word-count
+  distribution, including zero-word entries. Both charts use fixed five-word
+  buckets (0-4, 5-9, 10-14, and so on). Bars shrink to fit without horizontal
+  scrolling; dense charts show fewer labels to avoid overlap. Bar tooltips and
+  an expandable table provide exact counts; the horizontal axis is word count
+  and the vertical axis is the number of entries.
+- Per-tag counts include questions and their matched answers. Answers inherit
+  their question's tags for these statistics. Multi-tag rows overlap, so their
+  totals must not be summed; untagged questions have a separate row.
+- A year selector controls twelve compact month calendars and monthly totals.
+  It starts at the latest question's year, or the current workspace year when
+  empty, and includes empty intervening years. Headline and tag stats remain
+  all-time.
+- Calendar dots show no question (neutral), question-only (red), or a question
+  with answers (green). A green day may also contain unanswered questions.
+  Select a day for exact counts and links to its questions.
+- All daily and monthly counts use the **question's assigned date**, in the
+  workspace's calendar, even if an answer was sent on another day or year.
+  This is collection coverage, not an actual-message activity calendar.
 
 ## PNG export
 
@@ -58,6 +141,54 @@ publish any records. Unmatched answers stay in Cleanup.
   does not offer the desired destination. Real-iPhone download acceptance remains
   to be checked; desktop browser checks cover PNG bytes/dimensions, backgrounds,
   image inclusion, and narrow-screen layout.
+
+## Static GitHub Pages version
+
+The separate static build includes **Collection**, **Favorites**, **Stats**, and linkable,
+read-only question details, with search, unanswered/tag filters, and attachment
+previews/downloads. Favorites and tags are snapshots of the saved local collection:
+there are no favorite toggles, editing, Cleanup, login, API calls, or running backend.
+The existing private app is unchanged. PNG export is currently local-app-only.
+
+**Treat everything published to GitHub Pages as public.** A private source repository
+does not normally make its Pages site private. Questions, matched answers, dates,
+favorites, applied tags, and attached files become downloadable. Excluded questions,
+excluded answers, unmatched answers/files, unused tags, original imported messages,
+user accounts, and private storage paths are not exported. Review text and the
+contents/metadata of attachments before publishing. Removing something later cannot
+recall copies already downloaded.
+
+From the project directory, after saving your cleanup changes:
+
+```powershell
+uv run python server\manage.py export_static --confirm-public
+npm.cmd run build:static
+npm.cmd run preview:static
+```
+
+The export selects the only local account; add `--username YOUR_USERNAME` if needed.
+It writes `static-data`, and fails rather than omit a missing attached file or
+overwrite an existing snapshot. To refresh, move the previous `static-data` folder
+outside the project (or to the ignored `static-data-previous` name if that name is
+unused), then export/build again. No database changes or uploads happen. Both
+`static-data` and the generated `dist-static` are ignored by Git.
+
+Preview at the local URL printed by Vite (normally `http://127.0.0.1:4173`).
+Check both tabs, detail links, and files. Deploy **the contents of `dist-static`**,
+not the source repository, private data directory, or ordinary `dist` build.
+For example, copy those contents to the root of a separate publishing repository,
+commit/push them yourself, then select that repository's branch and `/ (root)`
+under **Settings > Pages > Deploy from a branch**. Include the generated
+`.nojekyll` file. No GitHub workflow, credentials, or automatic publishing is added.
+
+Relative asset/data URLs support both `https://USER.github.io/REPOSITORY/` and a
+custom-domain root without rebuilding. Detail links use URL hashes, so refreshing
+or opening them directly needs no server-side routing. Non-raster files retain
+their original download names but are stored as `.bin` to avoid serving active
+HTML/SVG documents inline. Re-export, rebuild, and redeploy to publish updates;
+the hosted copy cannot write back to your local library. Large media collections
+may exceed GitHub Pages/repository limits; check the generated folder size before
+choosing Pages for the full collection.
 
 ## Install on Windows
 

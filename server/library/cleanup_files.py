@@ -17,6 +17,36 @@ from .views import error, private
 logger = logging.getLogger(__name__)
 
 
+def store_upload(owner, file, entry, paths):
+    if not file.name or len(file.name) > 255:
+        raise ValidationError("File names must have at most 255 characters.")
+    storage = f"cleanup/{owner.pk}/uploads/{uuid.uuid4().hex}"
+    target = media_path(storage)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as output:
+        paths.append(target)
+        for chunk in file.chunks():
+            output.write(chunk)
+        output.flush()
+        os.fsync(output.fileno())
+    return CleanupAttachment.objects.create(
+        owner=owner,
+        entry=entry,
+        name=file.name,
+        storage_path=storage,
+        byte_size=target.stat().st_size,
+        mime_type=mimetypes.guess_type(file.name)[0] or "application/octet-stream",
+    )
+
+
+def remove_incomplete_uploads(paths):
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Could not remove an incomplete upload: %s", path)
+
+
 @require_GET
 @private
 def attachment(request, record_id):
@@ -73,28 +103,7 @@ def upload(request):
             else:
                 entry = None
             for file in files:
-                if not file.name or len(file.name) > 255:
-                    raise ValidationError("File names must have at most 255 characters.")
-                storage = f"cleanup/{request.user.pk}/uploads/{uuid.uuid4().hex}"
-                target = media_path(storage)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with os.fdopen(
-                    os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-                    "wb",
-                ) as output:
-                    paths.append(target)
-                    for chunk in file.chunks():
-                        output.write(chunk)
-                    output.flush()
-                    os.fsync(output.fileno())
-                CleanupAttachment.objects.create(
-                    owner=request.user,
-                    entry=entry,
-                    name=file.name,
-                    storage_path=storage,
-                    byte_size=target.stat().st_size,
-                    mime_type=mimetypes.guess_type(file.name)[0] or "application/octet-stream",
-                )
+                store_upload(request.user, file, entry, paths)
             data = snapshot(request.user, workspace)
         committed = True
         return JsonResponse(data)
@@ -110,8 +119,4 @@ def upload(request):
         return error("Could not store these files. Check free disk space and the server log.", 500)
     finally:
         if not committed:
-            for path in paths:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    logger.exception("Could not remove an incomplete upload: %s", path)
+            remove_incomplete_uploads(paths)
