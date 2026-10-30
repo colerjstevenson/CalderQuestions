@@ -7,7 +7,11 @@ import { MatchingBoard } from './MatchingBoard'
 import { PngExportDialog } from './PngExportDialog'
 import { QuestionDetail } from './QuestionDetail'
 import { Stats } from './Stats'
+import { QuestionMap } from './QuestionMap'
+import { initialMapState } from './lib/questionMap'
 import { QuestionTags } from './QuestionTags'
+import { sortQuestions } from './lib/question'
+import type { QuestionSort } from './lib/question'
 import { routeHash } from './workspaceRoute'
 import type { WorkspaceView } from './workspaceRoute'
 import './Cleanup.css'
@@ -81,8 +85,8 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const [sender, setSender] = useState('answer')
   const [correctionIds, setCorrectionIds] = useState<string[]>([])
   const [lists, setLists] = useState({
-    collection: { search: '', limit: 50, unanswered: false, tags: [] as string[] },
-    favorites: { search: '', limit: 50, unanswered: false, tags: [] as string[] },
+    collection: { search: '', limit: 50, unanswered: false, untagged: false, tags: [] as string[], sort: 'date-oldest' as QuestionSort },
+    favorites: { search: '', limit: 50, unanswered: false, untagged: false, tags: [] as string[], sort: 'date-oldest' as QuestionSort },
   })
   const listView = view === 'favorites' ? 'favorites' : 'collection'
   const list = lists[listView]
@@ -101,6 +105,7 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const expire = auth.expire
   const quickSaving = useRef(false)
   const [localQuestion, setLocalQuestion] = useState('')
+  const [mapState, setMapState] = useState(initialMapState)
   const [detailDirty, setDetailDirty] = useState(false)
   const [detailSaving, setDetailSaving] = useState(false)
   const [previousView, setPreviousView] = useState(view)
@@ -308,18 +313,25 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   if (view !== 'cleanup' && (questionId || localQuestion)) {
     return <QuestionDetail key={questionId || localQuestion} id={questionId || localQuestion}
       workspace={workspace} onAccept={accept} onStateChange={reportDetail}
+      backLabel={view === 'map' ? 'Back to map' : undefined}
       onBack={() => {
         if (onBack) onBack()
         else if (!detailSaving && (!detailDirty || window.confirm('Discard all unsaved changes and leave this page?'))) setLocalQuestion('')
       }} />
   }
+  if (view === 'map') {
+    return <QuestionMap entries={workspace.entries} tags={workspace.tags} state={mapState} onChange={setMapState}
+      questionHref={id => routeHash({ view: 'map', question: id })}
+      onOpenQuestion={onOpenQuestion || setLocalQuestion} />
+  }
   if (view !== 'cleanup') {
-    const visible = activeQuestions.filter(q => {
+    const visible = sortQuestions(activeQuestions.filter(q => {
       const answers = (answersByQuestion.get(q.id) || []).filter(a => !a.excluded)
       return (view !== 'favorites' || q.favorite) && list.tags.every(tag => q.tags.includes(tag))
+        && (!list.untagged || !q.tags.length)
         && (!unansweredOnly || !answers.length) && `${q.day} ${q.text} ${answers.map(a => a.text).join(' ')}`
         .toLowerCase().includes(collectionSearch.toLowerCase())
-    })
+    }), list.sort)
     return <section className="cleanup">
       <h2>{view === 'favorites' ? 'Your favorites' : 'Your collection'}</h2>
       <p className="muted">Open a question to view all details and edit. Favorites and tags on cards save immediately.
@@ -329,11 +341,20 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
       </div>}
       {notice && <p role="status" className="success">{notice}</p>}
       {busy && <p role="status">Saving question changes...</p>}
+      <label>Sort questions<select value={list.sort}
+        onChange={event => updateList({ sort: event.target.value as QuestionSort, limit: 50 })}>
+        <option value="date-oldest">Date: oldest first</option>
+        <option value="date-newest">Date: newest first</option>
+        <option value="length-shortest">Length: shortest first</option>
+        <option value="length-longest">Length: longest first</option>
+      </select></label>
       <label>Search collection<input value={collectionSearch}
         onChange={e => updateList({ search: e.target.value, limit: 50 })} /></label>
       <label className="raw-check"><input type="checkbox" checked={unansweredOnly}
         onChange={e => updateList({ unanswered: e.target.checked, limit: 50 })} /> Unanswered only</label>
       <details className="tag-filters"><summary>Filter by tags (match all selected)</summary>
+        <label className="raw-check"><input type="checkbox" checked={list.untagged}
+          onChange={event => updateList({ untagged: event.target.checked, limit: 50 })} />Untagged only</label>
         {!workspace.tags.length && <p>No tags yet. Create one on a question below.</p>}
         {workspace.tags.map(tag => <label className="raw-check" key={tag.id}>
           <input type="checkbox" checked={list.tags.includes(tag.id)} onChange={event => updateList({

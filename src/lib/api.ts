@@ -110,6 +110,8 @@ export interface CleanupEntry {
 export interface CleanupTag {
   id: string
   name: string
+  description: string
+  questionCount?: number
 }
 
 export interface RawMessage {
@@ -185,10 +187,12 @@ function parseWorkspace(data: unknown): CleanupWorkspace {
     }
   })
   const tags = data.tags.map((tag: unknown): CleanupTag => {
-    if (!isRecord(tag) || typeof tag.id !== 'string' || typeof tag.name !== 'string') {
+    if (!isRecord(tag) || typeof tag.id !== 'string' || typeof tag.name !== 'string'
+      || typeof tag.description !== 'string' || typeof tag.questionCount !== 'number'
+      || !Number.isInteger(tag.questionCount) || tag.questionCount < 0) {
       throw new ApiError('Invalid question tag.', 502)
     }
-    return { id: tag.id, name: tag.name }
+    return { id: tag.id, name: tag.name, description: tag.description, questionCount: tag.questionCount }
   })
   const messages: RawMessage[] = data.messages.map((raw: unknown) => {
     if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.sourceId !== 'string'

@@ -154,6 +154,7 @@ class CleanupWorkspace(OwnedRecord):
 
 class CleanupTag(OwnedRecord):
     name = models.CharField(max_length=50)
+    description = models.CharField(max_length=500, blank=True, default="")
     normalized_name = models.CharField(max_length=150)
 
     class Meta:

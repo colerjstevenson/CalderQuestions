@@ -10,6 +10,12 @@ def tag_name(value):
     return name, name.casefold()
 
 
+def tag_description(value):
+    if not isinstance(value, str) or len(value) > 500:
+        raise ValidationError("Tag descriptions must contain at most 500 characters.")
+    return value.strip()
+
+
 def named_tag(owner, value):
     name, normalized = tag_name(value)
     tag, _ = CleanupTag.objects.get_or_create(

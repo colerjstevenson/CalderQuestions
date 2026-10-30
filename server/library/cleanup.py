@@ -18,7 +18,14 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .models import CleanupAttachment, CleanupEntry, CleanupTag, CleanupWorkspace, RawMessage
-from .question_metadata import merge_metadata, named_tag, owned_tag, require_question
+from .question_metadata import (
+    merge_metadata,
+    named_tag,
+    owned_tag,
+    require_question,
+    tag_description,
+    tag_name,
+)
 from .replies import resolve_replies
 from .storage import media_path
 from .views import error, private
@@ -184,6 +191,11 @@ def snapshot(owner, workspace):
             if current.isoformat() not in days:
                 missing.append(current.isoformat())
     root = export_root()
+    tag_usage = {}
+    for entry in entries:
+        if entry.kind == "question":
+            for tag in entry.tags.all():
+                tag_usage[tag.id] = tag_usage.get(tag.id, 0) + 1
     exports = (
         sorted(
             p.name
@@ -203,7 +215,12 @@ def snapshot(owner, workspace):
         "duplicateQuestionCount": sum(len(group) - 1 for group in duplicate_groups),
         "exports": exports,
         "tags": [
-            {"id": str(tag.id), "name": tag.name}
+            {
+                "id": str(tag.id),
+                "name": tag.name,
+                "description": tag.description,
+                "questionCount": tag_usage.get(tag.id, 0),
+            }
             for tag in CleanupTag.objects.filter(owner=owner)
         ],
         "replyCorrections": corrections,
@@ -501,6 +518,28 @@ def mutate(owner, workspace, body):
     action = body.get("action")
     if action == "import":
         import_export(owner, workspace, body.get("export"))
+    elif action == "tag-create":
+        name, normalized = tag_name(body.get("name"))
+        description = tag_description(body.get("description", ""))
+        if CleanupTag.objects.filter(owner=owner, normalized_name=normalized).exists():
+            raise ValidationError("A tag with this name already exists.")
+        CleanupTag.objects.create(
+            owner=owner, name=name, normalized_name=normalized, description=description
+        )
+    elif action == "tag-update":
+        tag = owned_tag(owner, body.get("id"))
+        name, normalized = tag_name(body.get("name"))
+        description = tag_description(body.get("description"))
+        if CleanupTag.objects.filter(owner=owner, normalized_name=normalized).exclude(
+            pk=tag.pk
+        ).exists():
+            raise ValidationError("A tag with this name already exists.")
+        tag.name = name
+        tag.normalized_name = normalized
+        tag.description = description
+        tag.save()
+    elif action == "tag-delete":
+        owned_tag(owner, body.get("id")).delete()
     elif action in ("favorite", "tag-add", "tag-remove"):
         entry = owned_entry(owner, body.get("id"))
         require_question(entry)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type WorkspaceView = 'collection' | 'favorites' | 'cleanup' | 'stats'
+export type WorkspaceView = 'collection' | 'favorites' | 'cleanup' | 'stats' | 'tags' | 'map'
 export interface WorkspaceRoute {
   view: WorkspaceView
   question: string
@@ -8,7 +8,8 @@ export interface WorkspaceRoute {
 
 function readRoute(): WorkspaceRoute {
   const parts = window.location.hash.slice(1).split('/')
-  const view = parts[0] === 'favorites' || parts[0] === 'cleanup' || parts[0] === 'stats' ? parts[0] : 'collection'
+  const view = parts[0] === 'favorites' || parts[0] === 'cleanup' || parts[0] === 'stats'
+    || parts[0] === 'tags' || parts[0] === 'map' ? parts[0] : 'collection'
   return { view, question: parts[1] === 'questions' ? parts.slice(2).join('/') : '' }
 }
 
@@ -16,12 +17,14 @@ export function routeHash(route: WorkspaceRoute) {
   return `#${route.view}${route.question ? `/questions/${route.question}` : ''}`
 }
 
-export function useWorkspaceRoute(allowLeave: () => boolean) {
+export function useWorkspaceRoute(allowLeave: () => boolean, onRouteChange?: (route: WorkspaceRoute) => void) {
   const [route, setRoute] = useState(readRoute)
   const current = useRef({ route, index: 0 })
   const restoring = useRef(false)
   const guard = useRef(allowLeave)
+  const routeChange = useRef(onRouteChange)
   useEffect(() => { guard.current = allowLeave }, [allowLeave])
+  useEffect(() => { routeChange.current = onRouteChange }, [onRouteChange])
   useEffect(() => {
     window.history.replaceState({ workspaceIndex: 0 }, '', window.location.href)
     const changed = () => {
@@ -44,6 +47,7 @@ export function useWorkspaceRoute(allowLeave: () => boolean) {
       current.current = { route: next, index: typeof index === 'number' ? index : current.current.index + 1 }
       window.history.replaceState({ workspaceIndex: current.current.index }, '', routeHash(next))
       setRoute(next)
+      routeChange.current?.(next)
     }
     window.addEventListener('popstate', changed)
     window.addEventListener('hashchange', changed)
@@ -58,6 +62,7 @@ export function useWorkspaceRoute(allowLeave: () => boolean) {
     window.history.pushState({ workspaceIndex: index }, '', routeHash(next))
     current.current = { route: next, index }
     setRoute(next)
+    routeChange.current?.(next)
   }, [])
   return { route, navigate }
 }

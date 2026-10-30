@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 
-from .models import CleanupAttachment, CleanupEntry, CleanupWorkspace, RawMessage
+from .models import CleanupAttachment, CleanupEntry, CleanupTag, CleanupWorkspace, RawMessage
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -125,6 +125,75 @@ class CleanupTests(TestCase):
         self.assertIsNone(raw.entry_id)
         self.assertEqual(raw.original["text"], "First question")
         self.assertEqual(CleanupEntry.objects.count(), 3)
+
+    def test_tag_management_create_update_and_delete(self):
+        question = CleanupEntry.objects.create(
+            owner=self.owner,
+            kind="question",
+            text="Tagged question",
+            sent_at=datetime(2026, 3, 8, tzinfo=timezone.utc),
+            day=date(2026, 3, 8),
+        )
+        created = self.post(
+            "tag-create", name="  Reading  ", description="  Books to discuss.  "
+        )
+        self.assertEqual(created.status_code, 200, created.content)
+        tag_state = created.json()["tags"]
+        self.assertEqual(len(tag_state), 1)
+        tag = CleanupTag.objects.get(owner=self.owner)
+        self.assertEqual((tag.name, tag.normalized_name, tag.description),
+                         ("Reading", "reading", "Books to discuss."))
+        self.assertEqual(tag_state[0]["questionCount"], 0)
+        question.tags.add(tag)
+
+        updated = self.post(
+            "tag-update", id=str(tag.id), name="Books", description="Reading notes"
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["tags"][0], {
+            "id": str(tag.id), "name": "Books", "description": "Reading notes",
+            "questionCount": 1,
+        })
+        self.assertTrue(question.tags.filter(pk=tag.pk).exists())
+
+        duplicate = CleanupTag.objects.create(
+            owner=self.owner, name="Travel", normalized_name="travel"
+        )
+        conflict = self.post(
+            "tag-update", id=str(tag.id), name=" travel ", description=""
+        )
+        self.assertEqual(conflict.status_code, 400)
+        self.assertTrue(CleanupTag.objects.filter(pk=duplicate.pk).exists())
+
+        revision = self.state()["revision"]
+        deleted = self.post("tag-delete", id=str(tag.id), revision=revision)
+        self.assertEqual(deleted.status_code, 200, deleted.content)
+        self.assertFalse(CleanupTag.objects.filter(pk=tag.pk).exists())
+        question.refresh_from_db()
+        self.assertFalse(question.tags.exists())
+        self.assertEqual(len(deleted.json()["tags"]), 1)
+
+    def test_tag_management_rejects_stale_revision_and_other_owner(self):
+        foreign = CleanupTag.objects.create(
+            owner=self.other, name="Private", normalized_name="private"
+        )
+        revision = self.state()["revision"]
+        created = self.post("tag-create", name="Local", description="", revision=revision)
+        self.assertEqual(created.status_code, 200, created.content)
+        stale = self.post("tag-delete", id=str(foreign.id), revision=revision)
+        self.assertEqual(stale.status_code, 409)
+        forbidden = self.post("tag-delete", id=str(foreign.id))
+        self.assertEqual(forbidden.status_code, 400)
+        self.assertTrue(CleanupTag.objects.filter(pk=foreign.pk).exists())
+
+    def test_tag_management_validates_names_and_description_size(self):
+        for changes in (
+            {"name": "  ", "description": ""},
+            {"name": "Valid", "description": "x" * 501},
+        ):
+            response = self.post("tag-create", **changes)
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(CleanupTag.objects.filter(owner=self.owner).count(), 0)
 
     def test_move_merge_exclude_restore_and_originals_unchanged(self):
         self.imported()

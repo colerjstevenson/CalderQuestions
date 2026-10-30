@@ -63,7 +63,11 @@ describe('Collection statistics', () => {
       entry('a4', { kind: 'answer', parent: 'q3' }),
       entry('a5', { kind: 'answer' }),
       entry('a6', { kind: 'answer', parent: 'missing' }),
-    ], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'unused', name: 'Unused' }])
+    ], [
+      { id: 'a', name: 'A', description: '' },
+      { id: 'b', name: 'B', description: '' },
+      { id: 'unused', name: 'Unused', description: '' },
+    ])
     expect(stats.questions).toHaveLength(3)
     expect(stats.answers).toHaveLength(2)
     expect(stats.answered).toBe(1)

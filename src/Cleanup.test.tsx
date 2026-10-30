@@ -233,6 +233,43 @@ describe('cleanup workspace', () => {
     expect(screen.getByText('Second question')).toBeDefined()
   })
 
+  it('filters the collection to questions without tags', async () => {
+    const state = fixture()
+    state.tags = [{ id: 'topic', name: 'Topic', description: '', questionCount: 1 }]
+    state.entries[0]!.tags = ['topic']
+    setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByText('Filter by tags (match all selected)'))
+    await actions.click(screen.getByRole('checkbox', { name: 'Untagged only' }))
+    expect(screen.queryByText('First question')).toBeNull()
+    expect(screen.getByText('Second question')).toBeDefined()
+  })
+
+  it('sorts collection questions by date and question word count', async () => {
+    const state = fixture()
+    state.entries[0]!.text = 'Tiny'
+    state.entries[0]!.day = '2026-03-09'
+    state.entries[1]!.text = 'A rather longer question'
+    state.entries[1]!.day = '2026-03-07'
+    state.entries.push({ ...state.entries[0]!, id: 'q3', text: '😀 ...', day: '2026-03-08', tags: [] })
+    setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    const questionOrder = () => screen.getAllByRole('link')
+      .filter(link => link.classList.contains('question-detail-link')).map(link => link.textContent)
+    const sort = screen.getByLabelText('Sort questions')
+    expect(questionOrder()).toEqual(['A rather longer question', '😀 ...', 'Tiny'])
+    expect((sort as HTMLSelectElement).value).toBe('date-oldest')
+
+    await actions.selectOptions(sort, 'date-newest')
+    expect(questionOrder()).toEqual(['Tiny', '😀 ...', 'A rather longer question'])
+    await actions.selectOptions(sort, 'length-shortest')
+    expect(questionOrder()).toEqual(['😀 ...', 'Tiny', 'A rather longer question'])
+    await actions.selectOptions(sort, 'length-longest')
+    expect(questionOrder()).toEqual(['A rather longer question', 'Tiny', '😀 ...'])
+  })
+
   it('excludes and restores answers from the cleanup list', async () => {
     const writes = setup()
     const actions = userEvent.setup()
@@ -285,6 +322,11 @@ describe('cleanup workspace', () => {
     await actions.type(screen.getByLabelText('Search collection'), 'number 50')
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByText('Question number 50')).toBeDefined()
+    await actions.clear(screen.getByLabelText('Search collection'))
+    await actions.click(screen.getByRole('button', { name: 'Show more questions' }))
+    expect(screen.getAllByRole('article')).toHaveLength(51)
+    await actions.selectOptions(screen.getByLabelText('Sort questions'), 'length-longest')
+    expect(screen.getAllByRole('article')).toHaveLength(50)
   })
 
   it('matches and unpairs directly, retaining board selection and persisted state after reload', async () => {

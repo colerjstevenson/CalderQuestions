@@ -1,4 +1,22 @@
 import type { CleanupEntry, CleanupTag, CleanupWorkspace, TagSelection } from './api'
+import { wordCount } from './stats'
+
+export type QuestionSort = 'date-oldest' | 'date-newest' | 'length-shortest' | 'length-longest'
+
+export function sortQuestions(questions: CleanupEntry[], sort: QuestionSort): CleanupEntry[] {
+  const dateOrder = (a: CleanupEntry, b: CleanupEntry, direction: number) =>
+    direction * a.day.localeCompare(b.day)
+      || a.sentAt.localeCompare(b.sentAt)
+      || a.id.localeCompare(b.id)
+  return [...questions].sort((a, b) => {
+    if (sort === 'date-oldest') return dateOrder(a, b, 1)
+    if (sort === 'date-newest') return dateOrder(a, b, -1)
+    const lengthOrder = sort === 'length-shortest'
+      ? wordCount(a.text) - wordCount(b.text)
+      : wordCount(b.text) - wordCount(a.text)
+    return lengthOrder || dateOrder(a, b, 1)
+  })
+}
 
 export function questionEntries(workspace: CleanupWorkspace, id: string): CleanupEntry[] {
   const root = workspace.entries.find(entry => entry.id === id)

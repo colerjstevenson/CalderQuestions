@@ -21,7 +21,10 @@ function fixture(): CleanupWorkspace {
   return {
     revision: 3, timezone: 'America/Toronto', start: '2026-03-07', end: '2026-03-09',
     missingDays: [], multipleDays: {}, duplicateQuestionCount: 0, exports: [],
-    tags: [{ id: 't1', name: 'Ideas' }, { id: 't2', name: 'Family' }],
+    tags: [
+      { id: 't1', name: 'Ideas', description: '', questionCount: 2 },
+      { id: 't2', name: 'Family', description: '', questionCount: 1 },
+    ],
     entries: [
       question,
       { ...question, id: 'q2', text: 'Another question', favorite: false, tags: [] },
@@ -67,7 +70,10 @@ function app(initial = fixture(), status = 200) {
       if (entry && body.action === 'favorite') entry.favorite = body.favorite === true
       if (entry && body.action === 'tag-add') {
         let tag = state.tags.find(tag => tag.id === body.tag || tag.name.toLowerCase() === String(body.name).trim().toLowerCase())
-        if (!tag) { tag = { id: 'new-tag', name: String(body.name).trim() }; state.tags.push(tag) }
+        if (!tag) {
+          tag = { id: 'new-tag', name: String(body.name).trim(), description: '', questionCount: 0 }
+          state.tags.push(tag)
+        }
         if (!entry.tags.includes(tag.id)) entry.tags.push(tag.id)
       }
       if (entry && body.action === 'tag-remove') entry.tags = entry.tags.filter(tag => tag !== body.tag)
@@ -85,6 +91,49 @@ afterEach(() => {
 })
 
 describe('question detail editor', () => {
+  it('opens map detail routes, guards drafts, and retains filters, selection, and viewport on return', async () => {
+    window.history.replaceState(null, '', '/#map')
+    const workspace = fixture()
+    workspace.tags.push({ id: 'private', name: ' PRIVATE ', description: 'Secret description', questionCount: 1 })
+    workspace.entries.push({ ...workspace.entries[0]!, id: 'secret', text: 'Secret text', tags: ['private', 't1'] })
+    app(workspace)
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Question Map' })
+    expect(screen.queryByText(/Secret text|Secret description/)).toBeNull()
+    await actions.type(screen.getByLabelText('Search question text'), 'Full')
+    await actions.click(screen.getByRole('button', { name: 'Zoom in' }))
+    const links = screen.getByRole('region', { name: 'Map question links' })
+    await actions.click(within(links).getByRole('link', { name: /Full question/ }))
+    expect(window.location.hash).toBe('#map/questions/q1')
+    await actions.click(screen.getByRole('button', { name: 'Edit' }))
+    await actions.type(within(screen.getByRole('article', { name: 'Question' })).getByLabelText('Text'), ' changed')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await actions.click(screen.getByRole('button', { name: 'Back to map' }))
+    expect(confirm).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
+    confirm.mockReturnValue(true)
+    await actions.click(screen.getByRole('button', { name: 'Back to map' }))
+    expect((screen.getByLabelText('Search question text') as HTMLInputElement).value).toBe('Full')
+    expect(screen.getByText('140%')).toBeTruthy()
+    await actions.click(screen.getByRole('button', { name: 'Tag intersections' }))
+    await actions.click(screen.getByRole('button', { name: 'Ideas + Family' }))
+    await actions.click(within(screen.getByRole('region', { name: 'Map question links' })).getByRole('link', { name: /Full question/ }))
+    window.history.back()
+    await screen.findByRole('heading', { name: 'Questions tagged exactly: Ideas + Family' })
+    window.history.forward()
+    await screen.findByRole('button', { name: 'Back to map' })
+  })
+
+  it('supports direct map-origin question detail links', async () => {
+    window.history.replaceState(null, '', '/#map/questions/q1')
+    app()
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Question details' })
+    await actions.click(screen.getByRole('button', { name: 'Back to map' }))
+    expect(window.location.hash).toBe('#map')
+    expect(screen.getByRole('heading', { name: 'Question Map' })).toBeTruthy()
+  })
+
   it('links Stats to parent details, protects drafts, and updates stats after saving', async () => {
     window.history.replaceState(null, '', '/#stats')
     const next = fixture()
@@ -380,7 +429,7 @@ describe('Collection and Favorites navigation and metadata', () => {
     await actions.click(screen.getByRole('button', { name: 'Edit' }))
     await actions.click(screen.getByRole('checkbox', { name: 'Favorite question' }))
     await actions.click(screen.getByRole('button', { name: 'Save' }))
-    for (const name of ['Collection', 'Favorites', 'Cleanup', 'Sign out', 'Back to list', 'Discard']) {
+    for (const name of ['Collection', 'Favorites', 'Question Map', 'Cleanup', 'Sign out', 'Back to list', 'Discard']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
     }
     finish(fixture())

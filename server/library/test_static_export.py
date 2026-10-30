@@ -76,7 +76,9 @@ class StaticExportTests(TestCase):
         question = next(entry for entry in data["entries"] if entry["kind"] == "question")
         self.assertTrue(question["favorite"])
         self.assertEqual(question["tags"], [str(tag.pk)])
-        self.assertEqual(data["tags"], [{"id": str(tag.pk), "name": "Travel"}])
+        self.assertEqual(data["tags"], [{
+            "id": str(tag.pk), "name": "Travel", "description": "",
+        }])
         self.assertEqual(data["timezone"], self.workspace.timezone)
         self.assertEqual(len(data["attachments"]), 1)
         file = data["attachments"][0]

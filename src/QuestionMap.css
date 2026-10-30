@@ -1,0 +1,36 @@
+.question-map { min-width: 0; }
+.map-filters { display: grid; gap: 1rem; }
+.map-filters > button { justify-self: start; }
+.map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
+.map-network { display: block; width: 100%; height: clamp(320px, 60vh, 700px); border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); touch-action: none; cursor: grab; }
+.map-network:active { cursor: grabbing; }
+.map-edge { stroke-width: 1; opacity: .14; pointer-events: none; }
+.map-edge.synthetic { stroke-dasharray: 4 5; }
+.map-edge.active { opacity: 1; stroke-width: 2.5; }
+.map-hub circle { fill-opacity: .18; stroke: var(--muted); stroke-width: 1; }
+.map-hub text { fill: currentColor; font: 600 18px system-ui; pointer-events: none; }
+.map-hub .map-hub-label { font-size: 13px; }
+.map-question { cursor: pointer; }
+.map-hit-target { fill: transparent; }
+.map-dot { fill: #1762d8; stroke: var(--surface); stroke-width: 1.5; pointer-events: none; }
+.map-question.selected .map-dot { fill: #c45100; stroke-width: 2.5; }
+.map-question:focus .map-dot, .map-question:hover .map-dot { fill: #c45100; stroke: currentColor; stroke-width: 2.5; }
+.map-network:focus-visible, .map-question:focus-visible, .map-matrix:focus-visible, .question-map a:focus-visible { outline: 3px solid #6cacf8; outline-offset: 3px; }
+.map-focus { min-height: 5rem; padding-top: 1rem; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }
+.map-matrix { max-width: 100%; overflow: auto; margin-bottom: 1rem; }
+.map-matrix table { border-collapse: collapse; width: 100%; }
+.map-matrix th, .map-matrix td { padding: .6rem; border-bottom: 1px solid var(--border); text-align: center; }
+.map-matrix th:first-child { text-align: left; }
+.map-matrix th { min-width: 5rem; overflow-wrap: anywhere; }
+.map-matrix th:first-child button { white-space: normal; min-width: 9rem; }
+.map-membership { display: inline-block; width: .65rem; height: .65rem; border: 1px solid var(--muted); border-radius: 50%; }
+.map-membership.included { background: currentColor; border-color: currentColor; }
+.map-selected-row { background: #1762d815; }
+.map-count { display: block; text-align: left; min-width: 5rem; }
+.map-bar { display: block; height: .4rem; margin-top: .25rem; background: #1762d8; border-radius: 2px; }
+.map-question-list { padding-left: 1.2rem; }
+.map-question-list li { margin-bottom: .75rem; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+  .map-dot { fill: #7eb3ff; }
+  .map-question.selected .map-dot, .map-question:focus .map-dot, .map-question:hover .map-dot { fill: #ffb678; }
+}

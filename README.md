@@ -54,10 +54,18 @@ only; neither message order nor reply metadata silently assigns answers.
 - Use a card's top-right **tag icon** to open its Tags controls, choose an existing tag or create and apply
   one inline. Tags are reusable, trimmed, case-insensitive, and limited to 50
   characters; the first saved spelling is retained. Removing a tag from a
-  question does not delete the reusable tag. Global rename/delete is not included.
+  question does not delete the reusable tag.
+- Open **Tags** in the workspace navigation to create and manage reusable tags.
+  Edit a tag's name and optional 500-character description; names remain unique
+  regardless of case. Deleting a tag removes it from all tagged questions but
+  leaves the questions unchanged. Unsaved tag form edits are guarded when
+  navigating away.
 - Both lists have tag filters that match **all selected tags**, combined with
   text search and the unanswered filter. Collection and Favorites keep separate
   list state while the app remains open.
+- Sort Collection and Favorites by date (oldest or newest first) or question
+  text length (shortest or longest first). Length is measured in words using
+  the same definition as Stats; date sorting defaults to oldest first.
 - Exclusion hides a question from both lists without clearing favorites/tags.
   Question merges and duplicate cleanup preserve favorite status and combine
   tags on the survivor. Reset-to-originals retains metadata on the surviving
@@ -67,9 +75,11 @@ only; neither message order nor reply metadata silently assigns answers.
   draft and offer an explicitly confirmed reload. If a connection is lost during
   Save, reload and inspect the saved state before retrying.
 
-Existing installations: run `uv run python server\manage.py migrate` and
-`npm.cmd run build`, then restart the server. Existing entries start with no
-favorites or tags; imported originals are unchanged.
+Existing installations: run `uv run python server\manage.py migrate` to add the
+tag description field, and
+`npm.cmd run build`, then restart the server. Existing tag assignments remain
+unchanged and existing tags start with an empty description; imported originals
+are unchanged.
 
 ## Collection stats
 
@@ -109,6 +119,42 @@ Static statistics describe only the exported snapshot; they never call the API.
   workspace's calendar, even if an answer was sent on another day or year.
   This is collection coverage, not an actual-message activity calendar.
 
+## Question Map
+
+The **Question Map** page is available in both the local app and static site.
+It starts with all saved, non-excluded questions, independently of Collection
+and Favorites filters. Questions carrying a tag named **Private** (ignoring case
+and surrounding whitespace) are omitted entirely, even if they have other tags.
+Answers are not separate points. Questions with no tags appear in **Untagged**,
+a visual group rather than a saved tag.
+
+- **Network** shows circular tag hubs and individual question dots with membership
+  links. Hover or focus a dot to read the question, assigned date, and tags and
+  highlight its connections. Position, distance, and circle overlap are not
+  precise set boundaries: an arbitrary many-tag Venn diagram cannot be drawn
+  accurately with circles.
+- **Tag intersections** provides the exact alternative: a dot matrix and count
+  bars for complete tag combinations. An **A + B** row excludes questions also
+  tagged **C**. Select a row to see its question links and highlight that exact
+  group when switching back to Network. Counts cover every matching question,
+  even when more intersection rows or question links have yet to be expanded.
+- Search question text and filter by **all selected tags**. Both visualizations
+  share these filters and show matching/eligible question counts. Tag checkboxes
+  show matching/eligible counts for that tag.
+- Drag the network background to pan, or focus it and use arrow keys. Use the
+  zoom buttons (or `+` / `-` while the map is focused) and **Fit / reset map**.
+  Accessible question links below the charts provide another way to open entries.
+  Every matching question remains in the network; the map does not sample them.
+- Click a dot or question link to open existing question details. **Back to map**
+  and browser Back/Forward retain map filters, visualization, intersection
+  selection, and viewport while the viewer remains open.
+
+**This is a map-only visibility rule, not a publication privacy feature.**
+Private-tagged questions can still appear in other pages and in the downloadable
+static snapshot. Exclude sensitive questions before exporting; hiding them on the
+map does not prevent access to published data. Static maps use only their saved
+snapshot and never call the API.
+
 ## PNG export
 
 In **Collection**, find a question and choose **Export PNG**. This uses the saved,
@@ -144,7 +190,7 @@ publish any records. Unmatched answers stay in Cleanup.
 
 ## Static GitHub Pages version
 
-The separate static build includes **Collection**, **Favorites**, **Stats**, and linkable,
+The separate static build includes **Collection**, **Favorites**, **Stats**, **Question Map**, and linkable,
 read-only question details, with search, unanswered/tag filters, and attachment
 previews/downloads. Favorites and tags are snapshots of the saved local collection:
 there are no favorite toggles, editing, Cleanup, login, API calls, or running backend.

@@ -56,7 +56,11 @@ class Command(BaseCommand):
                         .prefetch_related("tags")
                     )
                     tags = {
-                        str(tag.pk): {"id": str(tag.pk), "name": tag.name}
+                        str(tag.pk): {
+                            "id": str(tag.pk),
+                            "name": tag.name,
+                            "description": tag.description,
+                        }
                         for entry in entries if entry.kind == "question"
                         for tag in entry.tags.all()
                     }

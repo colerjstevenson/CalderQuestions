@@ -61,7 +61,7 @@ export function collectionStats(entries: CleanupEntry[], tags: CleanupTag[]) {
     days.set(question.day, day)
   }
   const answered = questions.filter(question => answersByQuestion.has(question.id)).length
-  const tagCounts = [...tags.map(tag => ({ ...tag, questions: 0, answers: 0 })),
+  const tagCounts = [...tags.map(tag => ({ id: tag.id, name: tag.name, questions: 0, answers: 0 })),
     { id: '', name: 'Untagged', questions: 0, answers: 0 }]
   const tagMap = new Map(tagCounts.map(tag => [tag.id, tag]))
   for (const question of questions) {

@@ -7,10 +7,11 @@ import { ApiError, getCleanup, saveQuestion } from './lib/api'
 import type { CleanupEntry, CleanupWorkspace, TagSelection } from './lib/api'
 import { questionEntries, tagLabel, timestampDay } from './lib/question'
 
-export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange }: {
+export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange, backLabel = 'Back to list' }: {
   id: string; workspace: CleanupWorkspace
   onAccept: (workspace: CleanupWorkspace) => void; onBack: () => void
   onStateChange: (dirty: boolean, saving: boolean) => void
+  backLabel?: string
 }) {
   const auth = useAuth()
   const question = workspace.entries.find(entry => entry.id === id && entry.kind === 'question')
@@ -95,7 +96,7 @@ export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange 
 
   return <section className="cleanup question-detail">
     <div className="section-title detail-heading">
-      <button className="secondary" disabled={busy} onClick={onBack}>Back to list</button>
+      <button className="secondary" disabled={busy} onClick={onBack}>{backLabel}</button>
       <div className="entry-actions">
         {question && (!editing ? <button onClick={begin}>Edit</button> : <>
           <button disabled={busy || !dirty} onClick={() => void save()}>Save</button>

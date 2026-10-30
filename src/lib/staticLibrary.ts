@@ -25,7 +25,8 @@ export function parseStaticLibrary(value: unknown, base: string): StaticLibrary 
   try { new Intl.DateTimeFormat('en', { timeZone: value.timezone }) } catch { throw invalid() }
   const tags = value.tags.map((tag: unknown): CleanupTag => {
     if (!record(tag) || typeof tag.id !== 'string' || typeof tag.name !== 'string') throw invalid()
-    return { id: tag.id, name: tag.name }
+    if (tag.description !== undefined && typeof tag.description !== 'string') throw invalid()
+    return { id: tag.id, name: tag.name, description: tag.description ?? '' }
   })
   const tagIds = new Set(tags.map(tag => tag.id))
   const entries = value.entries.map((entry: unknown): CleanupEntry => {
