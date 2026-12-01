@@ -103,3 +103,17 @@ export function monthlyStats(stats: CollectionStats, year: number) {
   }
   return months
 }
+
+export function unansweredByMonth(stats: CollectionStats) {
+  const first = stats.questions[0]?.day.slice(0, 7)
+  const last = stats.questions.at(-1)?.day.slice(0, 7)
+  if (!first || !last) return []
+  const months: { month: string; count: number }[] = []
+  for (let year = Number(first.slice(0, 4)); year <= Number(last.slice(0, 4)); year++) {
+    for (const [index, counts] of monthlyStats(stats, year).entries()) {
+      const month = `${String(year).padStart(4, '0')}-${String(index + 1).padStart(2, '0')}`
+      if (month >= first && month <= last) months.push({ month, count: counts.unanswered })
+    }
+  }
+  return months
+}

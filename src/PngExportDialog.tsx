@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CleanupAttachment, CleanupEntry } from './lib/api'
 import { MessageBubbles } from './MessageBubbles'
-import type { PngTheme } from './MessageBubbles'
-import { exchangeEntries, pngFilename, renderExchangePng } from './lib/png'
+import { PngOptions } from './PngOptions'
+import { defaultPngSettings, exchangeEntries, pngFilename, renderExchangePng } from './lib/png'
 import './PngExport.css'
 
 export function PngExportDialog({ question, entries, attachments, timezone, onClose }: {
@@ -12,10 +12,8 @@ export function PngExportDialog({ question, entries, attachments, timezone, onCl
   const dialog = useRef<HTMLDialogElement>(null)
   const source = useRef<HTMLDivElement>(null)
   const hasAnswers = entries.some(entry => entry.kind === 'answer' && entry.parent === question.id && !entry.excluded)
-  const [includeAnswers, setIncludeAnswers] = useState(hasAnswers)
-  const [timestamps, setTimestamps] = useState(true)
-  const [includeAttachments, setIncludeAttachments] = useState(true)
-  const [theme, setTheme] = useState<PngTheme>('light')
+  const [settings, setSettings] = useState({ ...defaultPngSettings, includeAnswers: hasAnswers })
+  const { includeAnswers, timestamps, includeAttachments, theme } = settings
   const [attempt, setAttempt] = useState(0)
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -70,20 +68,8 @@ export function PngExportDialog({ question, entries, attachments, timezone, onCl
       <button className="secondary" onClick={onClose} autoFocus>Close</button>
     </div>
     <p className="small muted">1080 pixels wide. Rendered only on this device. The preview is the exact PNG you download.</p>
-    <div className="png-options">
-      <label>Theme<select value={theme} onChange={event => {
-        const value = event.target.value
-        if (value === 'light' || value === 'dark' || value === 'transparent') changeOptions(() => setTheme(value))
-      }}>
-        <option value="light">Light</option><option value="dark">Dark</option><option value="transparent">Transparent</option>
-      </select></label>
-      <label><input type="checkbox" checked={includeAnswers} disabled={!hasAnswers}
-        onChange={event => changeOptions(() => setIncludeAnswers(event.target.checked))} /> Include answers</label>
-      <label><input type="checkbox" checked={timestamps}
-        onChange={event => changeOptions(() => setTimestamps(event.target.checked))} /> Show timestamps</label>
-      <label><input type="checkbox" checked={includeAttachments}
-        onChange={event => changeOptions(() => setIncludeAttachments(event.target.checked))} /> Include attachments</label>
-    </div>
+    <PngOptions settings={settings} hasAnswers={hasAnswers}
+      onChange={next => changeOptions(() => setSettings(next))} />
     <p className="small muted">Times use {timezone}. Images are stills; other files appear as labeled cards.
       Unmatched and excluded answers are not included. Unavailable images block export rather than being silently omitted.</p>
     {error ? <div role="alert" className="error"><p>{error}</p>

@@ -67,6 +67,107 @@ function setup(status = 200, initialState = fixture(), view: 'collection' | 'cle
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('cleanup workspace', () => {
+  it('opens a new question form at the earliest missing date from Collection', async () => {
+    const state = fixture()
+    state.tags = [{ id: 'existing', name: 'Existing', description: '', questionCount: 1 }]
+    const writes = setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByRole('button', { name: 'Add question' }))
+    expect((screen.getByLabelText('Question date') as HTMLInputElement).value).toBe('2026-03-08')
+    await actions.clear(screen.getByLabelText('Question date'))
+    await actions.type(screen.getByLabelText('Question date'), '2026-03-11')
+    await actions.type(screen.getByLabelText('Question text'), 'A question added from Collection')
+    const newQuestion = within(screen.getByRole('heading', { name: 'New question' }).parentElement!)
+    await actions.selectOptions(newQuestion.getByLabelText('Apply existing tag'), 'existing')
+    await actions.type(newQuestion.getByLabelText('New tag'), 'New topic')
+    await actions.click(newQuestion.getByRole('button', { name: 'Create and apply tag' }))
+    await actions.click(screen.getByRole('button', { name: 'Save question' }))
+    await screen.findByText('Question created.')
+    expect(writes[0]).toEqual(expect.objectContaining({
+      action: 'create',
+      kind: 'question',
+      day: '2026-03-11',
+      sentAt: '2026-03-11T12:00:00+00:00',
+      text: 'A question added from Collection',
+      tags: [{ id: 'existing' }, { name: 'New topic' }],
+      revision: 3,
+    }))
+  })
+
+  it('defaults new Collection questions to the day after the latest question when there are no gaps', async () => {
+    const state = fixture()
+    state.missingDays = []
+    setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByRole('button', { name: 'Add question' }))
+    expect((screen.getByLabelText('Question date') as HTMLInputElement).value).toBe('2026-03-10')
+  })
+
+  it('adds an answer to the first unanswered question after the latest answer or another choice', async () => {
+    const state = fixture()
+    state.entries.push({
+      ...state.entries[0]!, id: 'q3', text: 'Question after the last answer', day: '2026-03-08',
+      sentAt: '2026-03-08T10:00:00Z',
+    })
+    state.entries.push({
+      ...state.entries[0]!, id: 'q4', text: 'A different unanswered question', day: '2026-03-08',
+      sentAt: '2026-03-08T11:00:00Z',
+    })
+    const writes = setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByRole('button', { name: 'Add answer' }))
+    const question = screen.getByLabelText('Answer belongs to') as HTMLSelectElement
+    expect(question.value).toBe('q3')
+    expect((screen.getByLabelText('Answer date') as HTMLInputElement).value).toBe('2026-03-08')
+    await actions.type(screen.getByLabelText('Search unanswered questions'), 'Second')
+    expect(within(question).getByRole('option', { name: /Second question/ })).toBeDefined()
+    expect(within(question).queryByRole('option', { name: /different unanswered/ })).toBeNull()
+    expect(within(question).getByRole('option', { name: /Question after the last answer/ })).toBeDefined()
+    await actions.selectOptions(question, 'q2')
+    expect((screen.getByLabelText('Answer date') as HTMLInputElement).value).toBe('2026-03-09')
+    await actions.clear(screen.getByLabelText('Answer date'))
+    await actions.type(screen.getByLabelText('Answer date'), '2026-03-10')
+    await actions.type(screen.getByLabelText('Answer text'), 'Answer for the selected question')
+    await actions.click(screen.getByRole('button', { name: 'Save answer' }))
+    await screen.findByText('Answer created.')
+    expect(writes[0]).toEqual(expect.objectContaining({
+      action: 'create',
+      kind: 'answer',
+      parent: 'q2',
+      day: '2026-03-10',
+      sentAt: '2026-03-10T12:00:00+00:00',
+      text: 'Answer for the selected question',
+      revision: 3,
+    }))
+  })
+
+  it('falls back to the earliest unanswered question when none follows the latest answer', async () => {
+    const state = fixture()
+    state.entries.find(entry => entry.id === 'a1')!.sentAt = '2026-03-10T10:00:00Z'
+    state.entries.push({
+      ...state.entries[0]!, id: 'q3', text: 'Earlier unanswered question', day: '2026-03-08',
+      sentAt: '2026-03-08T05:30:00Z',
+    })
+    setup(200, state, 'collection')
+    const actions = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Your collection' })
+    await actions.click(screen.getByRole('button', { name: 'Add answer' }))
+    expect((screen.getByLabelText('Answer belongs to') as HTMLSelectElement).value).toBe('q3')
+  })
+
+  it('disables adding an answer from Collection when every active question is answered', async () => {
+    const state = fixture()
+    state.entries.push({
+      ...state.entries[2]!, id: 'a2', parent: 'q2', text: 'Answer for second question',
+    })
+    setup(200, state, 'collection')
+    await screen.findByRole('heading', { name: 'Your collection' })
+    expect((screen.getByRole('button', { name: 'Add answer' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('creates a question on a missing day and submits the actual date and revision', async () => {
     const writes = setup()
     const actions = userEvent.setup()

@@ -34,17 +34,44 @@ def unique_records(values, fields):
 
 
 def apply_detail(owner, workspace, body, files, paths):
-    exact_fields(body, ("id", "revision", "entries", "attachments", "uploads", "favorite", "tags"))
+    fields = ("id", "revision", "entries", "attachments", "uploads", "favorite", "tags")
+    if set(body) == set(fields):
+        body["newAnswers"] = []
+    else:
+        exact_fields(body, (*fields, "newAnswers"))
     root = owned_entry(owner, body["id"])
     require_question(root)
     baseline = {str(entry.id): entry for entry in CleanupEntry.objects.filter(owner=owner)}
     root = baseline[str(root.id)]
     edits = unique_records(body["entries"], ("id", "text", "day", "sentAt", "excluded", "parent"))
+    new_answers = unique_records(body["newAnswers"], ("id", "text", "day", "sentAt"))
+    if {edit["id"] for edit in edits} & {answer["id"] for answer in new_answers}:
+        raise ValidationError("A new answer cannot also be an existing entry edit.")
+    if new_answers and root.excluded:
+        raise ValidationError("Restore the question before adding answers.")
     allowed = {str(root.id)} | {
         key
         for key, entry in baseline.items()
         if entry.kind == "answer" and entry.parent_id == root.id
     }
+    created_answers = []
+    for draft in new_answers:
+        if (
+            not draft["id"].startswith("draft-answer-")
+            or len(draft["id"]) > 100
+            or draft["id"] in baseline
+        ):
+            raise ValidationError("Invalid new answer ID.")
+        if not isinstance(draft["text"], str) or len(draft["text"]) > 100000:
+            raise ValidationError("Text must have at most 100,000 characters.")
+        entry = CleanupEntry(
+            owner=owner, kind="answer", parent=root, text=draft["text"],
+            sent_at=timestamp(draft["sentAt"]), day=calendar_day(draft["day"]),
+        )
+        entry.save()
+        baseline[draft["id"]] = entry
+        allowed.add(draft["id"])
+        created_answers.append(entry)
     for edit in edits:
         entry = baseline.get(edit["id"])
         if entry is None:
@@ -113,6 +140,9 @@ def apply_detail(owner, workspace, body, files, paths):
         store_upload(owner, file, entry, paths)
     for edit in edits:
         entry = baseline[edit["id"]]
+        if not entry.text.strip() and not (entry.messages.exists() or entry.attachments.exists()):
+            raise ValidationError("Enter text or attach a file for a manual entry.")
+    for entry in created_answers:
         if not entry.text.strip() and not (entry.messages.exists() or entry.attachments.exists()):
             raise ValidationError("Enter text or attach a file for a manual entry.")
     if type(body["favorite"]) is not bool:

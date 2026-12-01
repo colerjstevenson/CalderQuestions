@@ -303,6 +303,7 @@ export interface QuestionChanges {
   id: string
   revision: number
   entries: Pick<CleanupEntry, 'id' | 'text' | 'day' | 'sentAt' | 'excluded' | 'parent'>[]
+  newAnswers: { id: string; text: string; day: string; sentAt: string }[]
   attachments: { id: string; entry: string }[]
   uploads: string[]
   favorite: boolean

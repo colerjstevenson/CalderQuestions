@@ -3,6 +3,8 @@ import { SignInPage } from './auth/SignInPage'
 import { useAuth } from './auth/useAuth'
 import { Cleanup } from './Cleanup'
 import { TagManager } from './TagManager'
+import { AllVisualPngExport } from './AllVisualPngExport'
+import type { VisualExportData } from './AllVisualPngExport'
 import { useWorkspaceRoute } from './workspaceRoute'
 import './App.css'
 
@@ -13,6 +15,8 @@ function Library() {
   const [cleanupDirty, setCleanupDirty] = useState(false)
   const [detailState, setDetailState] = useState({ dirty: false, saving: false })
   const [tagState, setTagState] = useState({ dirty: false, saving: false })
+  const [exportWarning, setExportWarning] = useState(false)
+  const [visualExportData, setVisualExportData] = useState<VisualExportData | null>(null)
   const reportDetail = useCallback((dirty: boolean, saving: boolean) => setDetailState({ dirty, saving }), [])
   const reportTagState = useCallback((dirty: boolean, saving: boolean) => setTagState({ dirty, saving }), [])
   const routeChanged = useCallback((next: { view: string }) => {
@@ -20,6 +24,7 @@ function Library() {
   }, [])
   const { route, navigate } = useWorkspaceRoute(() => {
     if (detailState.saving || tagState.saving || signingOut) return false
+    if (exportWarning && !window.confirm('Leave batch export? Active rendering will stop and any undownloaded export file will be lost.')) return false
     return !(cleanupDirty || detailState.dirty || tagState.dirty)
       || window.confirm('Discard all unsaved changes and leave this page?')
   }, routeChanged)
@@ -27,6 +32,7 @@ function Library() {
 
   async function logout() {
     if (detailState.saving || tagState.saving) return
+    if (exportWarning && !window.confirm('Sign out? Active rendering will stop and any undownloaded export file will be lost.')) return
     if ((cleanupDirty || detailState.dirty || tagState.dirty)
       && !window.confirm('Discard all unsaved changes and sign out?')) return
     setSigningOut(true)
@@ -44,9 +50,12 @@ function Library() {
     <main className="library">
       <header>
         <div><p className="eyebrow">LOCAL LIBRARY</p><h1>Calder Questions</h1></div>
-        <button className="secondary" disabled={signingOut || detailState.saving || tagState.saving} onClick={() => void logout()}>
-          {signingOut ? 'Signing out...' : 'Sign out'}
-        </button>
+        <div className="toolbar">
+          <AllVisualPngExport data={visualExportData} />
+          <button className="secondary" disabled={signingOut || detailState.saving || tagState.saving} onClick={() => void logout()}>
+            {signingOut ? 'Signing out...' : 'Sign out'}
+          </button>
+        </div>
       </header>
       <p className="muted">Signed in as {auth.session?.user?.username}. Only you can access your collection.</p>
       {error && <div role="alert" className="error">{error}</div>}
@@ -64,11 +73,16 @@ function Library() {
         <button className={view === 'tags' ? '' : 'secondary'} aria-current={view === 'tags' ? 'page' : undefined}
           disabled={cleanupDirty || detailState.saving || tagState.saving}
           onClick={() => navigate({ view: 'tags', question: '' })}>Tags</button>
+        <button className={view === 'export' ? '' : 'secondary'} aria-current={view === 'export' ? 'page' : undefined}
+          disabled={cleanupDirty || detailState.saving || tagState.saving}
+          onClick={() => navigate({ view: 'export', question: '' })}>Batch Image Export</button>
       </nav>
       {cleanupDirty && <p role="status">Save or cancel your changes before switching tabs.</p>}
       {view === 'tags' ? <TagManager onStateChange={reportTagState} />
         : <Cleanup view={view} questionId={route.question} onDirtyChange={setCleanupDirty}
           onDetailStateChange={reportDetail}
+          onExportStateChange={setExportWarning}
+          onVisualExportDataChange={setVisualExportData}
           onOpenQuestion={question => navigate({ view: view === 'map' ? 'map' : view === 'favorites' ? 'favorites' : 'collection', question })}
           onBack={() => navigate({ view: view === 'map' ? 'map' : view === 'favorites' ? 'favorites' : 'collection', question: '' })} />}
       <p className="muted small">Available on this PC and your trusted Wi-Fi. Keep the PC awake for phone access.</p>

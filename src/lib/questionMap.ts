@@ -2,20 +2,25 @@ import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY
 import type { SimulationLinkDatum, SimulationNodeDatum } from 'd3-force'
 import type { CleanupEntry, CleanupTag } from './api'
 
+// A null tag means the synthetic Untagged group.
+export type MapSelection =
+  | { kind: 'pair'; a: string; b: string }
+  | { kind: 'month'; tag: string | null; month: string }
+  | { kind: 'group'; tag: string | null }
+
 export interface MapState {
   search: string
   tags: string[]
-  view: 'network' | 'intersections'
-  intersection: string | null
+  view: 'network' | 'cooccurrence' | 'timeline' | 'groups'
+  selection: MapSelection | null
   viewport: { x: number; y: number; zoom: number }
 }
 
 export const initialMapState = (): MapState => ({
-  search: '', tags: [], view: 'network', intersection: null, viewport: { x: 0, y: 0, zoom: 1 },
+  search: '', tags: [], view: 'network', selection: null, viewport: { x: 0, y: 0, zoom: 1 },
 })
 
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-export const combinationKey = (tags: string[]) => JSON.stringify(tags)
 export const questionLabel = (question: CleanupEntry) => question.text || 'Attachment-only question'
 
 export function questionMapData(entries: CleanupEntry[], tags: CleanupTag[], search = '', selected: string[] = []) {
@@ -37,19 +42,12 @@ export function questionMapData(entries: CleanupEntry[], tags: CleanupTag[], sea
   const questions = eligible.filter(question => question.text.toLowerCase().includes(query)
     && activeTags.every(id => question.tags.includes(id)))
   const counts = new Map<string, number>()
-  const combinations = new Map<string, { key: string; tags: string[]; questions: CleanupEntry[] }>()
   for (const question of questions) {
     for (const id of question.tags) counts.set(id, (counts.get(id) || 0) + 1)
-    const key = combinationKey(question.tags)
-    const group = combinations.get(key) || { key, tags: question.tags, questions: [] }
-    group.questions.push(question)
-    combinations.set(key, group)
   }
   return {
     eligible, questions, activeTags,
     tags: availableTags.map(tag => ({ ...tag, count: counts.get(tag.id) || 0, total: eligibleCounts.get(tag.id)! })),
-    intersections: [...combinations.values()].sort((a, b) =>
-      b.questions.length - a.questions.length || compare(a.key, b.key)),
   }
 }
 
@@ -117,4 +115,83 @@ export function questionMapLayout(data: QuestionMapData) {
   const height = Math.max(400, maxY + 100 - minY)
   for (const node of nodes) { node.x -= minX; node.y -= minY }
   return { nodes, links, width, height }
+}
+export function cooccurrence(data: QuestionMapData) {
+  const tags = data.tags.filter(tag => tag.count).sort((a, b) => b.count - a.count)
+  const index = new Map(tags.map((tag, i) => [tag.id, i]))
+  const cells = tags.map(() => tags.map(() => 0))
+  for (const question of data.questions) {
+    const ids = question.tags.map(id => index.get(id)!)
+    for (const i of ids) for (const j of ids) cells[i]![j]!++
+  }
+  let max = 0
+  cells.forEach((row, i) => row.forEach((value, j) => { if (i !== j) max = Math.max(max, value) }))
+  return { tags, cells, max }
+}
+
+const nextMonth = (month: string) => {
+  const [year, value] = month.split('-').map(Number) as [number, number]
+  return value === 12 ? `${year + 1}-01` : `${year}-${String(value + 1).padStart(2, '0')}`
+}
+
+export function tagTimeline(data: QuestionMapData) {
+  const days = data.questions.map(question => question.day.slice(0, 7)).sort(compare)
+  const months: string[] = []
+  if (days.length) for (let month = days[0]!; month <= days.at(-1)!; month = nextMonth(month)) months.push(month)
+  const column = new Map(months.map((month, i) => [month, i]))
+  const rows: { tag: string | null; name: string; cells: number[]; total: number }[] =
+    data.tags.filter(tag => tag.count).map(tag => ({ tag: tag.id, name: tag.name, cells: months.map(() => 0), total: 0 }))
+  const untagged = { tag: null, name: 'Untagged', cells: months.map(() => 0), total: 0 }
+  const byTag = new Map(rows.map(row => [row.tag, row]))
+  const totals = months.map(() => 0)
+  for (const question of data.questions) {
+    const i = column.get(question.day.slice(0, 7))!
+    totals[i]!++
+    for (const row of question.tags.length ? question.tags.map(id => byTag.get(id)!) : [untagged]) {
+      row.cells[i]!++
+      row.total++
+    }
+  }
+  if (untagged.total) rows.push(untagged)
+  const max = Math.max(0, ...rows.flatMap(row => row.cells))
+  return { months, rows, totals, max }
+}
+
+// Each question is placed once, under its least common (most specific) tag.
+export function tagGroups(data: QuestionMapData) {
+  const order = new Map(data.tags.map((tag, i) => [tag.id, i]))
+  const counts = new Map(data.tags.map(tag => [tag.id, tag.count]))
+  const groups = new Map<string | null, { tag: string | null; name: string; questions: CleanupEntry[] }>()
+  for (const question of data.questions) {
+    const primary = question.tags.length ? [...question.tags].sort((a, b) =>
+      counts.get(a)! - counts.get(b)! || order.get(a)! - order.get(b)!)[0]! : null
+    const group = groups.get(primary) || { tag: primary, questions: [],
+      name: primary === null ? 'Untagged' : data.tags[order.get(primary)!]!.name }
+    group.questions.push(question)
+    groups.set(primary, group)
+  }
+  return [...groups.values()].sort((a, b) => b.questions.length - a.questions.length
+    || (a.tag === null ? 1 : b.tag === null ? -1 : order.get(a.tag)! - order.get(b.tag)!))
+}
+
+export function selectedQuestions(data: QuestionMapData, selection: MapSelection | null) {
+  if (!selection) return data.questions
+  if (selection.kind === 'pair') {
+    return data.questions.filter(question => question.tags.includes(selection.a) && question.tags.includes(selection.b))
+  }
+  if (selection.kind === 'month') {
+    return data.questions.filter(question => question.day.startsWith(`${selection.month}-`)
+      && (selection.tag === null ? !question.tags.length : question.tags.includes(selection.tag)))
+  }
+  return tagGroups(data).find(group => group.tag === selection.tag)?.questions || []
+}
+
+export function selectionLabel(data: QuestionMapData, selection: MapSelection) {
+  const name = (id: string | null) => id === null ? 'Untagged' : data.tags.find(tag => tag.id === id)?.name || 'Unknown tag'
+  if (selection.kind === 'pair') {
+    return selection.a === selection.b ? `Questions tagged ${name(selection.a)}`
+      : `Questions tagged ${name(selection.a)} + ${name(selection.b)}`
+  }
+  if (selection.kind === 'month') return `${name(selection.tag)} questions in ${selection.month}`
+  return `Questions grouped under ${name(selection.tag)}`
 }

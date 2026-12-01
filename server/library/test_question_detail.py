@@ -59,6 +59,7 @@ class QuestionDetailTests(TestCase):
             "id": str(self.question.id),
             "revision": self.workspace.revision,
             "entries": [self.edit(self.question), self.edit(self.answer)],
+            "newAnswers": [],
             "attachments": [],
             "uploads": [],
             "favorite": False,
@@ -120,6 +121,57 @@ class QuestionDetailTests(TestCase):
         saved = next(e for e in state["entries"] if e["id"] == str(self.question.id))
         self.assertEqual(saved["tags"], [str(CleanupTag.objects.get().id)])
         self.assertTrue(saved["favorite"])
+
+    def test_creates_manual_answer_and_upload_atomically(self):
+        draft_id = "draft-answer-1"
+        response = self.save(
+            self.body(
+                newAnswers=[{
+                    "id": draft_id,
+                    "text": "A manually added answer",
+                    "day": "2026-03-08",
+                    "sentAt": "2026-03-08T12:00:00Z",
+                }],
+                uploads=[draft_id],
+            ),
+            [SimpleUploadedFile("answer.txt", b"private answer bytes")],
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        answer = CleanupEntry.objects.get(
+            owner=self.owner, kind="answer", text="A manually added answer"
+        )
+        self.assertEqual(answer.parent, self.question)
+        self.assertEqual(answer.day, date(2026, 3, 8))
+        self.assertEqual(answer.sent_at, datetime(2026, 3, 8, 12, 0, tzinfo=timezone.utc))
+        attachment = CleanupAttachment.objects.get()
+        self.assertEqual(attachment.entry, answer)
+        self.assertEqual(
+            (self.root / "media" / attachment.storage_path).read_bytes(),
+            b"private answer bytes",
+        )
+
+    def test_rejects_invalid_or_empty_manual_answers(self):
+        invalid_text = "Invalid manual answer"
+        for answer in (
+            {
+                "id": "invalid", "text": invalid_text, "day": "2026-03-08",
+                "sentAt": "2026-03-08T12:00:00Z",
+            },
+            {
+                "id": "draft-answer-1", "text": " ", "day": "2026-03-08",
+                "sentAt": "2026-03-08T12:00:00Z",
+            },
+            {
+                "id": "draft-answer-1", "text": invalid_text, "day": "2026-03-08",
+                "sentAt": "2026-03-08T12:00:00",
+            },
+        ):
+            with self.subTest(answer=answer):
+                response = self.save(self.body(newAnswers=[answer]))
+                self.assertEqual(response.status_code, 400, response.content)
+                self.workspace.refresh_from_db()
+                self.assertEqual(self.workspace.revision, 0)
+                self.assertFalse(CleanupEntry.objects.filter(text=invalid_text).exists())
 
     def test_failed_tag_validation_rolls_back_entries_revision_and_uploaded_files(self):
         response = self.save(

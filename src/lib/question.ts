@@ -3,6 +3,22 @@ import { wordCount } from './stats'
 
 export type QuestionSort = 'date-oldest' | 'date-newest' | 'length-shortest' | 'length-longest'
 
+export interface QuestionFilters {
+  search: string
+  unanswered: boolean
+  untagged: boolean
+  tags: string[]
+}
+
+export function matchesQuestion(question: CleanupEntry, answers: CleanupEntry[], filters: QuestionFilters) {
+  const activeAnswers = answers.filter(answer => !answer.excluded)
+  return filters.tags.every(tag => question.tags.includes(tag))
+    && (!filters.untagged || !question.tags.length)
+    && (!filters.unanswered || !activeAnswers.length)
+    && `${question.day} ${question.text} ${activeAnswers.map(answer => answer.text).join(' ')}`
+      .toLowerCase().includes(filters.search.toLowerCase())
+}
+
 export function sortQuestions(questions: CleanupEntry[], sort: QuestionSort): CleanupEntry[] {
   const dateOrder = (a: CleanupEntry, b: CleanupEntry, direction: number) =>
     direction * a.day.localeCompare(b.day)

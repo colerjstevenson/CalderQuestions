@@ -40,9 +40,18 @@ only; neither message order nor reply metadata silently assigns answers.
   New files stay pending in the browser until Save. Discard writes nothing.
   Unsaved changes trigger a warning before leaving; saving blocks navigation.
 - IDs, original imported messages, and file storage/provenance metadata remain
-  read-only. Move or unlink existing answers, or attach an unmatched answer.
-  Create new questions/answers in Cleanup. Detaching a file preserves the
-  stored file for reuse; it does not delete it.
+  read-only. Move or unlink existing answers, attach an unmatched answer, or add
+  a manual answer while editing the question. Use **Add question** at the top
+  of Collection to create a question directly; its date starts at the earliest
+  missing day, or the day after the latest question when no gaps remain.
+  Use **Add answer** at the top of Collection to answer the first unanswered
+  question after the most recent answer, or choose another unanswered question.
+  If no unanswered question follows the most recent answer, the first unanswered
+  question is selected. New Collection questions and answers use noon UTC on
+  their selected date; changing the date updates the timestamp automatically.
+  New questions can also be tagged during creation by applying existing tags or
+  creating a tag inline.
+  Detaching a file preserves the stored file for reuse; it does not delete it.
 - Sent timestamps must include `Z` or an explicit offset. Changing a timestamp
   automatically derives its assigned date in the workspace timezone, including
   daylight-saving changes. Date-only corrections are also allowed when the
@@ -108,6 +117,10 @@ Static statistics describe only the exported snapshot; they never call the API.
 - Per-tag counts include questions and their matched answers. Answers inherit
   their question's tags for these statistics. Multi-tag rows overlap, so their
   totals must not be summed; untagged questions have a separate row.
+- An all-time monthly histogram groups currently unanswered questions by their
+  assigned month, from the first included question's month to the last, including
+  zero-count months. It is independent of the calendar year selector and is not
+  a historical backlog chart. Bar tooltips and an expandable table show exact counts.
 - A year selector controls twelve compact month calendars and monthly totals.
   It starts at the latest question's year, or the current workspace year when
   empty, and includes empty intervening years. Headline and tag stats remain
@@ -133,12 +146,17 @@ a visual group rather than a saved tag.
   highlight its connections. Position, distance, and circle overlap are not
   precise set boundaries: an arbitrary many-tag Venn diagram cannot be drawn
   accurately with circles.
-- **Tag intersections** provides the exact alternative: a dot matrix and count
-  bars for complete tag combinations. An **A + B** row excludes questions also
-  tagged **C**. Select a row to see its question links and highlight that exact
-  group when switching back to Network. Counts cover every matching question,
-  even when more intersection rows or question links have yet to be expanded.
-- Search question text and filter by **all selected tags**. Both visualizations
+- **Co-occurrence** is a tag-by-tag heatmap. Each cell counts questions carrying
+  both tags (an **A + B** cell includes questions also tagged **C**); the
+  diagonal is each tag's total. Tags are ordered by count.
+- **Tags over time** is a tag-by-month heatmap using each question's assigned
+  date, with an **All questions** row and per-tag totals. Months with no
+  questions are still shown. A many-tag question counts in each of its rows.
+- **Groups** shows one square per question, placed once under its least common
+  tag (ties go alphabetically); purple squares carry more than one tag.
+- Select a heatmap cell or group name to list its questions below the chart and
+  highlight them when switching back to Network.
+- Search question text and filter by **all selected tags**. All visualizations
   share these filters and show matching/eligible question counts. Tag checkboxes
   show matching/eligible counts for that tag.
 - Drag the network background to pan, or focus it and use arrow keys. Use the
@@ -146,8 +164,8 @@ a visual group rather than a saved tag.
   Accessible question links below the charts provide another way to open entries.
   Every matching question remains in the network; the map does not sample them.
 - Click a dot or question link to open existing question details. **Back to map**
-  and browser Back/Forward retain map filters, visualization, intersection
-  selection, and viewport while the viewer remains open.
+  and browser Back/Forward retain map filters, visualization, selection,
+  and viewport while the viewer remains open.
 
 **This is a map-only visibility rule, not a publication privacy feature.**
 Private-tagged questions can still appear in other pages and in the downloadable
@@ -188,6 +206,104 @@ publish any records. Unmatched answers stay in Cleanup.
   to be checked; desktop browser checks cover PNG bytes/dimensions, backgrounds,
   image inclusion, and narrow-screen layout.
 
+### Batch image export (PNG ZIP or PowerPoint)
+
+Open **Batch Image Export** in the private app to download several exchanges at once.
+Search question dates/text and matched answer text, filter by Favorites,
+unanswered/untagged questions or tags (all selected tags must match), and choose
+individual questions with checkboxes. Changing filters keeps checked questions
+selected; the selected count includes questions hidden by the current filters.
+**Select all matching** includes every matching question, not just those above
+**Show more**. Use **Deselect matching** or **Clear selection** to remove selections.
+
+Choose one theme and answer/timestamp/attachment settings for the whole batch,
+then select **Generate ZIP** or **Generate PowerPoint**. Each exchange uses the same rendering and size limits
+as single-question export. Generation runs one exchange at a time on this device,
+without changing records or sending content to a rendering service. Settings and
+selection are locked during a run. Large batches still need browser memory; use
+smaller selections if the browser cannot create the file.
+
+**Download ZIP** saves one archive containing a separate, uniquely named PNG for
+each successful exchange.
+
+**Download PowerPoint** saves a `.pptx` with one selected question/exchange per
+widescreen **16:9 slide**, in the current sort order, including selected questions
+hidden by filters. Images are centered and fitted proportionally without cropping
+or stretching. The slide background matches the theme: dark for Dark, white for
+Light or Transparent. Transparent image pixels remain transparent over that slide
+background.
+
+In PowerPoint **slideshow mode**, the question is visible immediately. **One click
+reveals all included answers together** with a simple Appear animation; the next
+click advances to the next slide. The question stays in place because answer space
+is reserved from the start. With answers disabled or no matched answers, the slide
+has no animation or extra reveal click. Edit mode may show both image regions.
+These are images, not editable PowerPoint text; long exchanges shrink to fit and
+may be hard to read. Turn off answers for question-only slides if needed.
+Browser checks cover generated files and image fidelity; native PowerPoint
+slideshow playback still requires acceptance testing. Other viewers or imports
+(such as Google Slides) may handle animations differently.
+
+For either format, individual failures are listed without stopping the other
+questions. **Retry failed questions** uses the original format and settings and
+creates a separate retry file containing only newly successful exchanges;
+download the first file before replacing it. The previous file stays available
+while a retry runs. If every question fails, no empty file is offered.
+**Cancel generation** stops the active render and offers completed exchanges as
+an explicitly partial file. Final packaging may finish before cancellation takes
+effect. Leaving the page stops rendering and releases generated files, with a
+warning for active work or an undownloaded file. Page selections are not saved
+across visits.
+
+On iPhone, save the ZIP to Files and extract it to access its PNGs; real-iPhone
+acceptance remains unverified. Batch export is not included in the static site.
+
+PowerPoint generation uses lazy-loaded PptxGenJS plus a narrow local OOXML timing
+addition for answer reveals. The `image-size` override selects a patched compatible
+2.x dependency rather than the vulnerable version otherwise selected by PptxGenJS.
+
+### Charts and data visuals as PNG
+
+In the private app, use the single **Export all PNGs** button at the top, from
+any page. Choose **Light**, **Dark**, or **Transparent** independently of the app
+theme, then **Generate ZIP**. One ZIP contains 11 separately named PNGs: summary
+cards together, three histograms, tag counts, year calendar, monthly totals,
+and all four Question Map views, including views not currently open.
+Transparent uses dark text for sharing on a light background.
+
+Images include the visual's title, legend/interpretation notes, and relevant
+year/filter context, without navigation, export controls, or question-detail
+lists. Saved data is reloaded when export opens; unsaved drafts are not included.
+Close and reopen to capture newer data. Stats keeps its all-Collection scope,
+independent of list filters; its calendar and monthly totals use the selected
+Stats year (or latest year when none was selected). Map images retain the map's
+own search/tag filters, eligibility rules, and deliberate selection highlights.
+
+Export layouts are independent of the screen: **Calendar layout** offers the
+original three columns by four rows or **PowerPoint widescreen (16:9)**, with four
+columns by three rows on an exact 1920 by 1080 pixel PNG. The widescreen image
+keeps all twelve months, the legend, and year/context notes; insert the calendar
+PNG from the ZIP onto a standard widescreen PowerPoint slide without cropping.
+This option changes only the exported calendar, not the on-screen view or other
+images. Its pixel dimensions remain fixed even when the browser is zoomed.
+Summary cards use three columns, and tables/heatmaps
+expand to include all rows and columns. Network export fits the entire filtered
+network, including tag labels, regardless of current pan/zoom; it does not change
+the on-screen viewport. Histograms omit exact-count disclosure tables and
+shortest/longest question snippets. Groups include every displayed question square.
+
+Rendering stays on this device and processes one image at a time, with progress
+and cancellation. Empty visuals include explicit no-data messages. A failed
+visual does not stop the rest; failures are listed and successful PNGs can be
+downloaded as a clearly labeled partial ZIP. Cancellation also offers completed
+images. If every visual fails, no empty ZIP is offered. Download a ZIP before
+closing or replacing it; the browser warns about active work or undownloaded output.
+
+Oversized exports fail explicitly instead of clipping: the limit is 12,000 pixels
+per side and 24 million pixels total. Narrow map filters to reduce large exports,
+then reopen export and try again. No records are changed, and the export button
+is not available in the static site.
+
 ## Static GitHub Pages version
 
 The separate static build includes **Collection**, **Favorites**, **Stats**, **Question Map**, and linkable,
@@ -216,16 +332,24 @@ The export selects the only local account; add `--username YOUR_USERNAME` if nee
 It writes `static-data`, and fails rather than omit a missing attached file or
 overwrite an existing snapshot. To refresh, move the previous `static-data` folder
 outside the project (or to the ignored `static-data-previous` name if that name is
-unused), then export/build again. No database changes or uploads happen. Both
-`static-data` and the generated `dist-static` are ignored by Git.
+unused), then export/build again. No database changes or uploads happen. The
+generated `dist-static` is ignored by Git; `static-data` is committed because it
+is the deploy source.
 
 Preview at the local URL printed by Vite (normally `http://127.0.0.1:4173`).
-Check both tabs, detail links, and files. Deploy **the contents of `dist-static`**,
-not the source repository, private data directory, or ordinary `dist` build.
-For example, copy those contents to the root of a separate publishing repository,
-commit/push them yourself, then select that repository's branch and `/ (root)`
-under **Settings > Pages > Deploy from a branch**. Include the generated
-`.nojekyll` file. No GitHub workflow, credentials, or automatic publishing is added.
+Check both tabs, detail links, and files.
+
+### Automatic deployment
+
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds `dist-static`
+from the committed `static-data` and deploys it to GitHub Pages on every push to
+`main` (or manually from the Actions tab). One-time setup: under
+**Settings > Pages > Build and deployment**, set **Source** to **GitHub Actions**.
+To publish an update, re-export, then commit and push `static-data`.
+
+**Committed snapshots stay in the public Git history.** Excluding a question
+later removes it from the site but not from earlier commits; purging it requires
+rewriting history. Each new snapshot also grows the repository.
 
 Relative asset/data URLs support both `https://USER.github.io/REPOSITORY/` and a
 custom-domain root without rebuilding. Detail links use URL hashes, so refreshing

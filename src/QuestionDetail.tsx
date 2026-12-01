@@ -28,6 +28,7 @@ export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange,
   const [exporting, setExporting] = useState(false)
   const [answer, setAnswer] = useState('')
   const saving = useRef(false)
+  const nextAnswerId = useRef(0)
   const initialEntries = questionEntries(baseline, id)
   const baselineQuestion = baseline.entries.find(entry => entry.id === id)
   const dirty = editing && (
@@ -64,9 +65,13 @@ export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange,
     }
     saving.current = true; setProgress(0); setError(''); setNotice('')
     try {
+      const savedEntryIds = new Set(baseline.entries.map(entry => entry.id))
       const next = await saveQuestion({
         id, revision: baseline.revision,
-        entries: entries.map(({ id, text, day, sentAt, excluded, parent }) => ({ id, text, day, sentAt, excluded, parent })),
+        entries: entries.filter(entry => savedEntryIds.has(entry.id))
+          .map(({ id, text, day, sentAt, excluded, parent }) => ({ id, text, day, sentAt, excluded, parent })),
+        newAnswers: entries.filter(entry => !savedEntryIds.has(entry.id))
+          .map(({ id, text, day, sentAt }) => ({ id, text, day, sentAt })),
         attachments: Object.entries(assignments)
           .filter(([key, entry]) => baseline.attachments.find(item => item.id === key)?.entry !== entry)
           .map(([id, entry]) => ({ id, entry })),
@@ -87,9 +92,20 @@ export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange,
   function change(entryId: string, changes: Partial<CleanupEntry>) {
     setEntries(old => old.map(entry => entry.id === entryId ? { ...entry, ...changes } : entry))
   }
+  function addAnswer() {
+    nextAnswerId.current += 1
+    const day = question?.day || ''
+    setEntries(old => [...old, {
+      id: `draft-answer-${nextAnswerId.current}`, kind: 'answer', parent: id, text: '',
+      sentAt: `${day}T12:00:00+00:00`, day, excluded: false, favorite: false, tags: [],
+    }])
+  }
   const displayed = editing ? entries : questionEntries(workspace, id)
-  const allEntries = (editing ? baseline : workspace).entries.map(entry =>
-    entries.find(draft => editing && draft.id === entry.id) || entry)
+  const allEntries = [
+    ...(editing ? baseline : workspace).entries.map(entry =>
+      entries.find(draft => editing && draft.id === entry.id) || entry),
+    ...(editing ? entries.filter(draft => !baseline.entries.some(entry => entry.id === draft.id)) : []),
+  ]
   const attachments = (editing ? baseline : workspace).attachments.map(item =>
     editing && item.id in assignments ? { ...item, entry: assignments[item.id] } : item)
   const activeQuestion = displayed.find(entry => entry.id === id)
@@ -195,6 +211,8 @@ export function QuestionDetail({ id, workspace, onAccept, onBack, onStateChange,
       </article>)}
       {displayed.length === 1 && <p className="muted">No linked answers.</p>}
       {editing && <div className="panel">
+        <button type="button" className="secondary" disabled={!activeQuestion || !!activeQuestion.excluded}
+          onClick={addAnswer}>Add new answer</button>
         <label>Attach unmatched answer<select value={answer} onChange={event => setAnswer(event.target.value)}>
           <option value="">Choose an answer...</option>
           {baseline.entries.filter(entry => entry.kind === 'answer' && !entry.parent && !entry.excluded

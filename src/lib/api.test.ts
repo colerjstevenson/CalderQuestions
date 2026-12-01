@@ -74,7 +74,7 @@ it('reports server upload errors and rejects malformed successes', async () => {
 
 it('sends an atomic detail draft and files with CSRF and rejects stale/uncertain saves', async () => {
   const changes = {
-    id: 'q1', revision: 3, entries: [], attachments: [{ id: 'file1', entry: '' }],
+    id: 'q1', revision: 3, entries: [], newAnswers: [], attachments: [{ id: 'file1', entry: '' }],
     uploads: ['q1'], favorite: true, tags: [{ name: 'New tag' }],
   }
   const sent = uploadTransport(409, '{"error":"Workspace changed. Reload."}')

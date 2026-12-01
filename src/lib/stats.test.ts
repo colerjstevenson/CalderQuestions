@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CleanupEntry } from './api'
-import { collectionStats, monthDays, monthlyStats, statsYears, wordCount } from './stats'
+import { collectionStats, monthDays, monthlyStats, statsYears, unansweredByMonth, wordCount } from './stats'
 
 function entry(id: string, changes: Partial<CleanupEntry> = {}): CleanupEntry {
   return { id, kind: 'question', parent: '', text: 'Two words', day: '2024-02-29',
@@ -8,6 +8,28 @@ function entry(id: string, changes: Partial<CleanupEntry> = {}): CleanupEntry {
 }
 
 describe('Collection statistics', () => {
+  it('groups currently unanswered questions across years with zero-count intervening months', () => {
+    const stats = collectionStats([
+      entry('last', { day: '2025-02-01' }),
+      entry('first', { day: '2023-12-31' }),
+      entry('answered', { day: '2024-01-01' }),
+      entry('answer', { kind: 'answer', parent: 'answered', day: '2025-02-02' }),
+      entry('excluded-answer', { kind: 'answer', parent: 'first', excluded: true }),
+      entry('excluded', { day: '2022-01-01', excluded: true }),
+      entry('excluded-last', { day: '2026-01-01', excluded: true }),
+    ], [])
+    const months = unansweredByMonth(stats)
+    expect(months).toHaveLength(15)
+    expect(months[0]).toEqual({ month: '2023-12', count: 1 })
+    expect(months.at(-1)).toEqual({ month: '2025-02', count: 1 })
+    expect(months.slice(1, -1).every(bin => bin.count === 0)).toBe(true)
+    expect(months.reduce((sum, bin) => sum + bin.count, 0)).toBe(stats.unanswered)
+    expect(unansweredByMonth(collectionStats([], []))).toEqual([])
+    expect(unansweredByMonth(collectionStats([
+      entry('q'), entry('a', { kind: 'answer', parent: 'q' }),
+    ], []))).toEqual([{ month: '2024-02', count: 0 }])
+  })
+
   it('excludes zero-word answers only from shortest answer, preserving counts and distributions', () => {
     const entries = [
       entry('q'),

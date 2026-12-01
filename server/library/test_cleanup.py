@@ -195,6 +195,44 @@ class CleanupTests(TestCase):
             self.assertEqual(response.status_code, 400)
         self.assertEqual(CleanupTag.objects.filter(owner=self.owner).count(), 0)
 
+    def test_create_question_with_existing_and_new_tags(self):
+        existing = CleanupTag.objects.create(
+            owner=self.owner, name="Existing", normalized_name="existing"
+        )
+        response = self.post(
+            "create",
+            kind="question",
+            text="A tagged question",
+            day="2026-03-10",
+            sentAt="2026-03-10T12:00:00Z",
+            tags=[{"id": str(existing.id)}, {"name": "  New topic  "}],
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        question = CleanupEntry.objects.get(owner=self.owner, text="A tagged question")
+        self.assertEqual(
+            set(question.tags.values_list("name", flat=True)),
+            {"Existing", "New topic"},
+        )
+        self.assertEqual(response.json()["revision"], 1)
+
+    def test_create_question_rejects_foreign_tag_and_rolls_back(self):
+        foreign = CleanupTag.objects.create(
+            owner=self.other, name="Private", normalized_name="private"
+        )
+        response = self.post(
+            "create",
+            kind="question",
+            text="Must not persist",
+            day="2026-03-10",
+            sentAt="2026-03-10T12:00:00Z",
+            tags=[{"name": "Temporary"}, {"id": str(foreign.id)}],
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            CleanupEntry.objects.filter(owner=self.owner, text="Must not persist").exists()
+        )
+        self.assertFalse(CleanupTag.objects.filter(owner=self.owner, name="Temporary").exists())
+
     def test_move_merge_exclude_restore_and_originals_unchanged(self):
         self.imported()
         first = RawMessage.objects.get(source_id="1").entry

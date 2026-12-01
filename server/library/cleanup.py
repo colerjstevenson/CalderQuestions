@@ -638,6 +638,8 @@ def mutate(owner, workspace, body):
             kind = body.get("kind")
             if kind not in ("question", "answer"):
                 raise ValidationError("Choose question or answer.")
+            if kind == "answer" and "tags" in body:
+                raise ValidationError("Tags can only be added to questions.")
             parent = (
                 parent_question(owner, body["parent"])
                 if kind == "answer" and body.get("parent")
@@ -660,6 +662,20 @@ def mutate(owner, workspace, body):
             raise ValidationError("Enter text for a manual entry.")
         entry.text, entry.day, entry.sent_at = text, day, sent_at
         entry.save()
+        if action == "create" and entry.kind == "question":
+            selections = body.get("tags", [])
+            if not isinstance(selections, list) or len(selections) > 2000:
+                raise ValidationError("Invalid tag selection.")
+            tags = []
+            for selection in selections:
+                if not isinstance(selection, dict) or set(selection) not in ({"id"}, {"name"}):
+                    raise ValidationError("Choose an existing tag or supply a new name.")
+                tags.append(
+                    owned_tag(owner, selection["id"])
+                    if "id" in selection
+                    else named_tag(owner, selection["name"])
+                )
+            entry.tags.set(tags)
     elif action == "entry-exclude":
         entry = owned_entry(owner, body.get("id"))
         if not isinstance(body.get("excluded"), bool):

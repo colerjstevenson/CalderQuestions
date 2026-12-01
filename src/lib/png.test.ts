@@ -47,6 +47,20 @@ describe('PNG renderer', () => {
     expect(document.querySelector('.png-render-source')).toBeNull()
   })
 
+  it('measures the first answer boundary on the rendered clone and rejects invalid boundaries', async () => {
+    const node = document.createElement('div')
+    node.innerHTML = '<div class="exchange-question">Question</div><div class="exchange-answer">Answer one</div><div class="exchange-answer">Answer two</div>'
+    const bounds = node.getBoundingClientRect()
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('exchange-answer') ? { ...bounds, top: 240 } : bounds
+    })
+    const layout = vi.fn()
+    await renderExchangePng(node, new AbortController().signal, layout)
+    expect(layout).toHaveBeenCalledWith({ width: 1080, height: 600, answerTop: 240 })
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(bounds)
+    await expect(renderExchangePng(node, new AbortController().signal, layout)).rejects.toThrow('answer layout')
+  })
+
   it('blocks unavailable image downloads instead of letting the renderer omit them', async () => {
     const node = document.createElement('div')
     node.innerHTML = '<img src="/api/cleanup/attachments/file/?preview=1" alt="missing.png">'

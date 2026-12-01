@@ -1,5 +1,17 @@
 import { toBlob } from 'html-to-image'
 import type { CleanupEntry } from './api'
+import type { PngTheme } from '../MessageBubbles'
+
+export interface PngSettings {
+  theme: PngTheme
+  includeAnswers: boolean
+  timestamps: boolean
+  includeAttachments: boolean
+}
+
+export const defaultPngSettings: PngSettings = {
+  theme: 'light', includeAnswers: true, timestamps: true, includeAttachments: true,
+}
 
 export const PNG_WIDTH = 1080
 export const PNG_MAX_HEIGHT = 12000
@@ -37,7 +49,15 @@ function dataUrl(blob: Blob, signal: AbortSignal): Promise<string> {
   })
 }
 
-export async function renderExchangePng(node: HTMLElement, signal: AbortSignal): Promise<Blob> {
+export interface ExchangeLayout {
+  width: number
+  height: number
+  answerTop: number | null
+}
+
+export async function renderExchangePng(
+  node: HTMLElement, signal: AbortSignal, onLayout?: (layout: ExchangeLayout) => void,
+): Promise<Blob> {
   const controller = new AbortController()
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
@@ -76,6 +96,14 @@ export async function renderExchangePng(node: HTMLElement, signal: AbortSignal):
       controller.signal.throwIfAborted()
       const height = Math.ceil(clone.getBoundingClientRect().height)
       validatePngSize(Math.round(clone.getBoundingClientRect().width), height)
+      if (onLayout) {
+        const answer = clone.querySelector<HTMLElement>('.exchange-answer')
+        const answerTop = answer ? Math.floor(answer.getBoundingClientRect().top - clone.getBoundingClientRect().top) : null
+        if (answerTop !== null && (answerTop <= 0 || answerTop >= height)) {
+          throw new Error('The answer layout could not be measured. Please try again.')
+        }
+        onLayout({ width: PNG_WIDTH, height, answerTop })
+      }
       const blob = await toBlob(clone, {
         width: PNG_WIDTH, height, canvasWidth: PNG_WIDTH, canvasHeight: height,
         pixelRatio: 1, skipAutoScale: true, skipFonts: true,

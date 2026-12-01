@@ -9,6 +9,42 @@ const question: CleanupEntry = { id: 'q', kind: 'question', parent: '', text: 'F
 afterEach(cleanup)
 
 describe('Stats page', () => {
+  it('charts every month across the collection independently of the calendar year', async () => {
+    render(<Stats entries={[question, { ...question, id: 'later', day: '2026-01-01' },
+      { ...question, id: 'a', kind: 'answer', parent: 'q' }]}
+      tags={[]} timezone="UTC" questionHref={id => `#${id}`} />)
+    const chart = screen.getByRole('img', { name: 'Unanswered questions by month histogram' })
+    expect(chart.getAttribute('viewBox')).toBe('0 0 600 240')
+    const bars = [...chart.querySelectorAll('rect')]
+    expect(bars).toHaveLength(24)
+    expect(bars[0]?.querySelector('title')?.textContent).toBe('2024-02: 0 unanswered questions')
+    expect(bars.at(-1)?.querySelector('title')?.textContent).toBe('2026-01: 1 unanswered questions')
+    expect(bars.every(bar => Number(bar.getAttribute('width')) > 0)).toBe(true)
+    expect(chart.querySelectorAll('text').length).toBeLessThanOrEqual(8)
+    const description = chart.querySelector('desc')?.textContent
+    const user = userEvent.setup()
+    await user.click(screen.getByText('View exact monthly unanswered counts'))
+    const panel = screen.getByRole('heading', { name: 'Unanswered questions by month' }).parentElement!
+    const rows = within(panel).getAllByRole('row')
+    expect(rows).toHaveLength(25)
+    expect(rows.at(-1)?.textContent).toBe('2026-011')
+    await user.selectOptions(screen.getByLabelText('Year'), '2025')
+    expect(chart.querySelector('desc')?.textContent).toBe(description)
+  })
+
+  it('shows an empty chart state without questions and zero bars when all are answered', () => {
+    const { rerender } = render(<Stats entries={[]} tags={[]} timezone="UTC" questionHref={id => `#${id}`} />)
+    const panel = screen.getByRole('heading', { name: 'Unanswered questions by month' }).parentElement!
+    expect(within(panel).getByText('No data for a histogram.')).toBeTruthy()
+    expect(within(panel).queryByRole('img')).toBeNull()
+    rerender(<Stats entries={[question, { ...question, id: 'a', kind: 'answer', parent: 'q' }]}
+      tags={[]} timezone="UTC" questionHref={id => `#${id}`} />)
+    const chart = screen.getByRole('img', { name: 'Unanswered questions by month histogram' })
+    expect(chart.querySelector('rect')?.getAttribute('height')).toBe('0')
+    expect(chart.querySelector('desc')?.textContent).toBe('2024-02: 0 unanswered questions')
+    expect(chart.outerHTML).not.toMatch(/NaN|Infinity/)
+  })
+
   it('fits dense histograms into a fixed viewBox without losing or inverting bars', () => {
     render(<Stats entries={[{ ...question, text: 'word '.repeat(1000) }]}
       tags={[]} timezone="UTC" questionHref={id => `#${id}`} />)

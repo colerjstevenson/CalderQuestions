@@ -115,11 +115,11 @@ describe('question detail editor', () => {
     await actions.click(screen.getByRole('button', { name: 'Back to map' }))
     expect((screen.getByLabelText('Search question text') as HTMLInputElement).value).toBe('Full')
     expect(screen.getByText('140%')).toBeTruthy()
-    await actions.click(screen.getByRole('button', { name: 'Tag intersections' }))
-    await actions.click(screen.getByRole('button', { name: 'Ideas + Family' }))
+    await actions.click(screen.getByRole('button', { name: 'Co-occurrence' }))
+    await actions.click(screen.getByRole('button', { name: /^Family \+ Ideas:/ }))
     await actions.click(within(screen.getByRole('region', { name: 'Map question links' })).getByRole('link', { name: /Full question/ }))
     window.history.back()
-    await screen.findByRole('heading', { name: 'Questions tagged exactly: Ideas + Family' })
+    await screen.findByRole('heading', { name: 'Questions tagged Family + Ideas' })
     window.history.forward()
     await screen.findByRole('button', { name: 'Back to map' })
   })
@@ -251,6 +251,26 @@ describe('question detail editor', () => {
       expect.objectContaining({ id: 'a2', parent: 'q1' }),
       expect.objectContaining({ id: 'a3', excluded: false }),
     ]))
+  })
+
+  it('creates a manual answer as part of the question edit save', async () => {
+    const save = vi.spyOn(api, 'saveQuestion').mockResolvedValue(fixture())
+    detail()
+    const actions = userEvent.setup()
+    await actions.click(screen.getByRole('button', { name: 'Edit' }))
+    await actions.click(screen.getByRole('button', { name: 'Add new answer' }))
+    const answer = within(screen.getByRole('article', { name: 'Answer draft-answer-1' }))
+    await actions.type(answer.getByLabelText('Text'), 'A manually entered answer')
+    await actions.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Question saved.')
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0].newAnswers).toEqual([{
+      id: 'draft-answer-1',
+      text: 'A manually entered answer',
+      day: '2026-03-07',
+      sentAt: '2026-03-07T12:00:00+00:00',
+    }])
+    expect(save.mock.calls[0][0].entries.map(entry => entry.id)).not.toContain('draft-answer-1')
   })
 
   it('derives dates in the workspace timezone and rejects timestamps without an offset', async () => {

@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from './auth/useAuth'
 import { ApiError, getCleanup, saveCleanup, uploadCleanup } from './lib/api'
-import type { CleanupEntry, CleanupWorkspace, RawMessage } from './lib/api'
+import type { CleanupEntry, CleanupWorkspace, RawMessage, TagSelection } from './lib/api'
 import { AttachmentEditor, AttachmentList } from './CleanupAttachments'
 import { MatchingBoard } from './MatchingBoard'
 import { PngExportDialog } from './PngExportDialog'
+import { BatchPngExport } from './BatchPngExport'
+import type { VisualExportData } from './AllVisualPngExport'
 import { QuestionDetail } from './QuestionDetail'
 import { Stats } from './Stats'
 import { QuestionMap } from './QuestionMap'
 import { initialMapState } from './lib/questionMap'
 import { QuestionTags } from './QuestionTags'
-import { sortQuestions } from './lib/question'
+import { matchesQuestion, sortQuestions } from './lib/question'
 import type { QuestionSort } from './lib/question'
 import { routeHash } from './workspaceRoute'
 import type { WorkspaceView } from './workspaceRoute'
@@ -30,6 +32,16 @@ function today(timezone: string) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date())
+}
+
+function nextQuestionDay(workspace: CleanupWorkspace, questions: CleanupEntry[]) {
+  const missingDay = [...workspace.missingDays].sort()[0]
+  if (missingDay) return missingDay
+  const latestDay = questions.reduce((latest, question) => question.day > latest ? question.day : latest, '')
+  if (!latestDay) return today(workspace.timezone)
+  const next = new Date(`${latestDay}T00:00:00Z`)
+  next.setUTCDate(next.getUTCDate() + 1)
+  return next.toISOString().slice(0, 10)
 }
 
 function RawCard({ raw, checked, onCheck, group, replyQuestion, onOpenQuestion }: {
@@ -67,10 +79,12 @@ function RawCard({ raw, checked, onCheck, group, replyQuestion, onOpenQuestion }
   </article>
 }
 
-export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOpenQuestion, onBack, onDetailStateChange }: {
+export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOpenQuestion, onBack, onDetailStateChange, onExportStateChange, onVisualExportDataChange }: {
   onDirtyChange?: (dirty: boolean) => void; view?: WorkspaceView
   questionId?: string; onOpenQuestion?: (id: string) => void; onBack?: () => void
   onDetailStateChange?: (dirty: boolean, saving: boolean) => void
+  onExportStateChange?: (needsWarning: boolean) => void
+  onVisualExportDataChange?: (data: VisualExportData) => void
 }) {
   const auth = useAuth()
   const [workspace, setWorkspace] = useState<CleanupWorkspace | null>(null)
@@ -79,6 +93,7 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [newQuestionTags, setNewQuestionTags] = useState<TagSelection[]>([])
   const [dirty, setDirty] = useState(false)
   const [editing, setEditing] = useState(false)
   const [rawFilter, setRawFilter] = useState('unassigned')
@@ -105,10 +120,15 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const expire = auth.expire
   const quickSaving = useRef(false)
   const [localQuestion, setLocalQuestion] = useState('')
+  const [answerQuestionSearch, setAnswerQuestionSearch] = useState('')
   const [mapState, setMapState] = useState(initialMapState)
+  const [statsYear, setStatsYear] = useState<number | null>(null)
+  useEffect(() => {
+    if (workspace) onVisualExportDataChange?.({ workspace, mapState, year: statsYear })
+  }, [workspace, mapState, statsYear, onVisualExportDataChange])
   const [detailDirty, setDetailDirty] = useState(false)
   const [detailSaving, setDetailSaving] = useState(false)
-  const [previousView, setPreviousView] = useState(view)
+  const [previousRoute, setPreviousRoute] = useState({ view, questionId, localQuestion: '' })
   const reportDetail = useCallback((dirty: boolean, saving: boolean) => {
     setDetailDirty(dirty); setDetailSaving(saving); onDetailStateChange?.(dirty, saving)
   }, [onDetailStateChange])
@@ -136,9 +156,12 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty, uploadProgress, detailDirty, detailSaving])
-  if (previousView !== view) {
-    setPreviousView(view)
-    if (previousView === 'cleanup') {
+  if (previousRoute.view !== view || previousRoute.questionId !== questionId
+    || previousRoute.localQuestion !== localQuestion) {
+    const leavingEntryEditor = previousRoute.view === 'cleanup'
+      || (previousRoute.view === 'collection' && (view !== 'collection' || !!questionId || !!localQuestion))
+    setPreviousRoute({ view, questionId, localQuestion })
+    if (leavingEntryEditor) {
       setDirty(false); setDraft(null); setEditing(false)
     }
   }
@@ -220,6 +243,7 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   function create(day?: string, parent = '', kind: 'question' | 'answer' = parent ? 'answer' : 'question') {
     if (!workspace || (dirty && !window.confirm('Discard unsaved text changes?'))) return
     setSelected(''); setDraft({ ...blank(day || today(workspace.timezone), parent), kind })
+    setNewQuestionTags([])
     setDirty(true); setTarget('')
     setEditing(true)
   }
@@ -267,6 +291,18 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
     }
     return groups
   }, [workspace])
+  const unansweredQuestions = [...activeQuestions]
+    .filter(question => !(answersByQuestion.get(question.id) || []).some(answer => !answer.excluded))
+    .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt)
+      || a.day.localeCompare(b.day) || a.id.localeCompare(b.id))
+  const latestAnswer = (workspace?.entries || [])
+    .filter(entry => entry.kind === 'answer' && !entry.excluded)
+    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt) || b.id.localeCompare(a.id))[0]
+  const defaultAnswerQuestion = unansweredQuestions.find(question =>
+    !latestAnswer || Date.parse(question.sentAt) > Date.parse(latestAnswer.sentAt)) || unansweredQuestions[0]
+  const searchableUnansweredQuestions = unansweredQuestions.filter(question =>
+    question.id === draft?.parent || `${question.day} ${question.text}`.toLowerCase()
+      .includes(answerQuestionSearch.trim().toLowerCase()))
   const current = entryMap.get(selected)
   const linkedRaw = workspace?.messages.filter(m => m.entry === selected) || []
   const related = answersByQuestion.get(selected) || []
@@ -297,6 +333,14 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const targets = workspace.entries.filter(e => !e.excluded && e.id !== selected
     && (!current || e.kind === current.kind))
   const changeDraft = (value: Partial<Draft>) => { setDraft(old => old && { ...old, ...value }); setDirty(true) }
+  const selectAnswerQuestion = (questionId: string) => {
+    const question = unansweredQuestions.find(entry => entry.id === questionId)
+    if (!question) return
+    setDraft(old => old && {
+      ...old, parent: question.id, day: question.day, sentAt: `${question.day}T12:00:00+00:00`,
+    })
+    setDirty(true)
+  }
   const checkedMessages = workspace.messages.filter(m => checked.includes(m.id))
   const canGroup = (kind: 'question' | 'answer') => checkedMessages.length > 0
     && checkedMessages.every(m => !m.excluded && !m.original.recovery_required && !m.original.invalid_direction
@@ -305,8 +349,12 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   const combined = workspace.entries.filter(entry => (sourceCounts.get(entry.id) || 0) > 1)
   const pairedCount = workspace.entries.filter(entry => entry.kind === 'answer' && entry.parent).length
   const filesFor = (id: string) => workspace.attachments.filter(item => item.entry === id)
+  if (view === 'export') {
+    return <BatchPngExport workspace={workspace} onStateChange={onExportStateChange} />
+  }
   if (view === 'stats') {
     return <Stats entries={workspace.entries} tags={workspace.tags} timezone={workspace.timezone}
+      selectedYear={statsYear} onYearChange={setStatsYear}
       questionHref={id => `#collection/questions/${id}`}
       onOpenQuestion={onOpenQuestion} />
   }
@@ -326,14 +374,65 @@ export function Cleanup({ onDirtyChange, view = 'cleanup', questionId = '', onOp
   }
   if (view !== 'cleanup') {
     const visible = sortQuestions(activeQuestions.filter(q => {
-      const answers = (answersByQuestion.get(q.id) || []).filter(a => !a.excluded)
-      return (view !== 'favorites' || q.favorite) && list.tags.every(tag => q.tags.includes(tag))
-        && (!list.untagged || !q.tags.length)
-        && (!unansweredOnly || !answers.length) && `${q.day} ${q.text} ${answers.map(a => a.text).join(' ')}`
-        .toLowerCase().includes(collectionSearch.toLowerCase())
+      return (view !== 'favorites' || q.favorite)
+        && matchesQuestion(q, answersByQuestion.get(q.id) || [], list)
     }), list.sort)
     return <section className="cleanup">
-      <h2>{view === 'favorites' ? 'Your favorites' : 'Your collection'}</h2>
+      <div className="section-title"><h2>{view === 'favorites' ? 'Your favorites' : 'Your collection'}</h2>
+        {view === 'collection' && <div className="toolbar">
+          <button disabled={busy || dirty}
+            onClick={() => create(nextQuestionDay(workspace, activeQuestions))}>Add question</button>
+          <button className="secondary" disabled={busy || dirty || !unansweredQuestions.length}
+            onClick={() => {
+              setAnswerQuestionSearch('')
+              if (defaultAnswerQuestion) create(defaultAnswerQuestion.day, defaultAnswerQuestion.id, 'answer')
+            }}>Add answer</button>
+          {!unansweredQuestions.length && <span className="small muted">No unanswered questions available.</span>}
+        </div>}
+      </div>
+      {view === 'collection' && draft && !selected && editing && <section className="panel">
+        <h3>New {draft.kind}</h3>
+        <form onSubmit={event => {
+          event.preventDefault()
+          void save({
+            action: 'create', id: selected, ...draft,
+            ...(draft.kind === 'question' ? { tags: newQuestionTags } : {}),
+          }, draft.kind === 'question' ? 'Question created.' : 'Answer created.', true)
+        }}>
+          {draft.kind === 'answer' && <>
+          <label>Find an unanswered question<input aria-label="Search unanswered questions"
+            value={answerQuestionSearch} onChange={event => setAnswerQuestionSearch(event.target.value)}
+            placeholder="Search question text or date" /></label>
+          <label>Answer belongs to<select required value={draft.parent}
+            onChange={event => selectAnswerQuestion(event.target.value)}>
+            {searchableUnansweredQuestions.map(question => <option key={question.id} value={question.id}>
+              {question.day} · {question.text || 'Attachment-only question'}
+            </option>)}
+          </select></label>
+          {!searchableUnansweredQuestions.length && <p className="small muted">No unanswered questions match this search.</p>}
+          </>}
+          <label>{draft.kind === 'question' ? 'Question text' : 'Answer text'}<textarea rows={5} required value={draft.text}
+            onChange={event => changeDraft({ text: event.target.value })} /></label>
+          <label>{draft.kind === 'question' ? 'Question date' : 'Answer date'}<input required type="date" value={draft.day}
+            onChange={event => {
+              const day = event.target.value
+              changeDraft({ day, sentAt: `${day}T12:00:00+00:00` })
+            }} /></label>
+          <div className="toolbar"><button disabled={busy || (draft.kind === 'answer' && !unansweredQuestions.length)}>
+            Save {draft.kind}</button>
+            <button className="secondary" type="button" disabled={busy} onClick={() => {
+              if (dirty && !window.confirm('Discard unsaved text changes?')) return
+              setDraft(null); setSelected(''); setDirty(false); setEditing(false)
+            }}>Cancel</button></div>
+        </form>
+        {draft.kind === 'question' && <QuestionTags tags={workspace.tags} selected={newQuestionTags}
+          disabled={busy} onAdd={selection => {
+            setNewQuestionTags(old => old.some(tag => JSON.stringify(tag) === JSON.stringify(selection))
+              ? old : [...old, selection])
+            return true
+          }} onRemove={selection => setNewQuestionTags(old =>
+            old.filter(tag => JSON.stringify(tag) !== JSON.stringify(selection)))} />}
+      </section>}
       <p className="muted">Open a question to view all details and edit. Favorites and tags on cards save immediately.
         {' '}{workspace.entries.filter(entry => entry.kind === 'answer' && !entry.excluded && !entry.parent).length} unmatched answers remain in Cleanup.</p>
       {error && <div role="alert" className="error">{error}

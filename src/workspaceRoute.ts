@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type WorkspaceView = 'collection' | 'favorites' | 'cleanup' | 'stats' | 'tags' | 'map'
+export type WorkspaceView = 'collection' | 'favorites' | 'cleanup' | 'stats' | 'tags' | 'map' | 'export'
 export interface WorkspaceRoute {
   view: WorkspaceView
   question: string
@@ -9,7 +9,7 @@ export interface WorkspaceRoute {
 function readRoute(): WorkspaceRoute {
   const parts = window.location.hash.slice(1).split('/')
   const view = parts[0] === 'favorites' || parts[0] === 'cleanup' || parts[0] === 'stats'
-    || parts[0] === 'tags' || parts[0] === 'map' ? parts[0] : 'collection'
+    || parts[0] === 'tags' || parts[0] === 'map' || parts[0] === 'export' ? parts[0] : 'collection'
   return { view, question: parts[1] === 'questions' ? parts.slice(2).join('/') : '' }
 }
 

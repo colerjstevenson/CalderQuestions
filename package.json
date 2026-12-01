@@ -18,9 +18,16 @@
   },
   "dependencies": {
     "d3-force": "^3.0.0",
+    "fflate": "^0.8.2",
     "html-to-image": "^1.11.13",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "^2.0.4"
+    }
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

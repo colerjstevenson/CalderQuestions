@@ -22,12 +22,25 @@
 .map-matrix th, .map-matrix td { padding: .6rem; border-bottom: 1px solid var(--border); text-align: center; }
 .map-matrix th:first-child { text-align: left; }
 .map-matrix th { min-width: 5rem; overflow-wrap: anywhere; }
-.map-matrix th:first-child button { white-space: normal; min-width: 9rem; }
-.map-membership { display: inline-block; width: .65rem; height: .65rem; border: 1px solid var(--muted); border-radius: 50%; }
-.map-membership.included { background: currentColor; border-color: currentColor; }
-.map-selected-row { background: #1762d815; }
-.map-count { display: block; text-align: left; min-width: 5rem; }
-.map-bar { display: block; height: .4rem; margin-top: .25rem; background: #1762d8; border-radius: 2px; }
+.map-heat table { width: auto; }
+.map-heat th, .map-heat td { padding: 2px; border-bottom: 0; min-width: 0; }
+.map-heat thead th { vertical-align: bottom; height: 7rem; }
+.map-heat thead th span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; }
+.map-heat tbody th { white-space: nowrap; font-weight: 500; padding-right: .6rem; }
+.map-heat-total td { font-weight: 600; }
+.map-cell { display: block; width: 2rem; height: 2rem; padding: 0; border: 1px solid var(--border); border-radius: 4px;
+  background: transparent; color: inherit; font: 600 .75rem system-ui; cursor: pointer; }
+.map-cell.diagonal { background: var(--surface); border-style: dashed; }
+.map-cell.empty { cursor: default; opacity: .4; }
+.map-cell[aria-pressed="true"] { outline: 3px solid #c45100; outline-offset: -1px; }
+.map-cell:focus-visible { outline: 3px solid #6cacf8; outline-offset: 1px; }
+.map-groups { display: flex; flex-wrap: wrap; gap: .75rem; }
+.map-group { flex-basis: 12rem; min-width: 10rem; border: 1px solid var(--border); border-radius: .7rem; padding: .6rem; }
+.map-group > button { margin-bottom: .5rem; white-space: normal; text-align: left; }
+.map-group-squares { display: flex; flex-wrap: wrap; gap: 3px; }
+.map-square { display: block; width: .9rem; height: .9rem; border-radius: 2px; background: #1762d8; }
+.map-square.multi { background: #6b4fd0; }
+.map-square:hover, .map-square:focus { background: #c45100; }
 .map-question-list { padding-left: 1.2rem; }
 .map-question-list li { margin-bottom: .75rem; overflow-wrap: anywhere; }
 @media (prefers-color-scheme: dark) {
