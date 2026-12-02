@@ -170,8 +170,8 @@ a visual group rather than a saved tag.
 **This is a map-only visibility rule in the local app.** In the static export,
 Private-tagged questions and their answers are published as text-free stubs
 (date, time, answer count, and tags only; no text, favorite flag, or files) so
-Stats totals still add up. The static site hides them from lists, details, and
-tag filters, and Stats lists them as unlinked "Private question" entries. Static
+Stats totals still add up. The static site hides them from lists, details, tag filters, and the Stats tag
+table, and Stats lists them as unlinked "Private question" entries. Static
 maps use only their saved snapshot and never call the API.
 
 ## PNG export

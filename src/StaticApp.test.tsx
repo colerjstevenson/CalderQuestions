@@ -182,6 +182,7 @@ describe('static collection', () => {
     await navigate('#view=collection&question=secret')
     expect(screen.getByRole('alert').textContent).toContain('not in this published collection')
     await navigate('#view=stats')
+    expect(screen.queryByRole('rowheader', { name: 'Private' })).toBeNull()
     await user.click(screen.getByRole('button', { name: /^2026-03-08: .*; 2 questions/ }))
     expect(screen.getByText('Private question')).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Attachment-only question' })).toBeNull()
