@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AttachmentList } from './CleanupAttachments'
 import { loadStaticLibrary } from './lib/staticLibrary'
 import type { StaticLibrary } from './lib/staticLibrary'
@@ -48,7 +48,12 @@ export function StaticViewer({ library }: { library: StaticLibrary }) {
   const dateFormat = new Intl.DateTimeFormat('en-CA', {
     timeZone: library.timezone, dateStyle: 'medium', timeStyle: 'short',
   })
-  const questions = library.entries.filter(entry => entry.kind === 'question')
+  const { privateTags, hidden } = useMemo(() => {
+    const privateTags = new Set(library.tags.filter(tag => tag.name.trim().toLowerCase() === 'private').map(tag => tag.id))
+    return { privateTags, hidden: new Set(library.entries.filter(entry => entry.kind === 'question'
+      && entry.tags.some(id => privateTags.has(id))).map(entry => entry.id)) }
+  }, [library])
+  const questions = library.entries.filter(entry => entry.kind === 'question' && !hidden.has(entry.id))
     .sort((a, b) => a.day.localeCompare(b.day) || a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id))
   const answers = new Map<string, CleanupEntry[]>()
   for (const entry of library.entries.filter(entry => entry.kind === 'answer')
@@ -100,7 +105,7 @@ export function StaticViewer({ library }: { library: StaticLibrary }) {
     </nav>
     <section className="cleanup">
       {current.view === 'stats' ? <Stats entries={library.entries} tags={library.tags} timezone={library.timezone}
-        questionHref={id => href('collection', id)} /> : current.question ? <>
+        hidden={hidden} questionHref={id => href('collection', id)} /> : current.question ? <>
         <p><a href={href(current.view)}>Back to {current.view}</a></p>
         {selected ? exchange(selected, true) : <p role="alert">This question is not in this published collection.</p>}
       </> : current.view === 'map' ? <QuestionMap entries={library.entries} tags={library.tags}
@@ -122,7 +127,7 @@ export function StaticViewer({ library }: { library: StaticLibrary }) {
           <label className="raw-check"><input type="checkbox" checked={list.untagged}
             onChange={event => update({ untagged: event.target.checked, limit: 50 })} />Untagged only</label>
           {!library.tags.length && <p>No tags are available. All questions are untagged.</p>}
-          {library.tags.map(tag => <label className="raw-check" key={tag.id}>
+          {library.tags.filter(tag => !privateTags.has(tag.id)).map(tag => <label className="raw-check" key={tag.id}>
             <input type="checkbox" checked={list.tags.includes(tag.id)} onChange={event => update({
               tags: event.target.checked ? [...list.tags, tag.id] : list.tags.filter(id => id !== tag.id), limit: 50,
             })} />{tag.name}

@@ -91,6 +91,24 @@ class StaticExportTests(TestCase):
         self.workspace.refresh_from_db()
         self.assertEqual(self.workspace.revision, 0)
 
+    def test_private_tagged_exchanges_are_text_free_stubs(self):
+        private = CleanupTag.objects.create(
+            owner=self.owner, name="Private", normalized_name="private"
+        )
+        secret = self.entry("question", "Secret question", favorite=True)
+        secret.tags.add(private)
+        reply = self.entry("answer", "Secret answer", parent=secret)
+        self.attachment(reply, name="secret.png")
+        data = self.export()
+        stubs = {entry["id"]: entry for entry in data["entries"]}
+        self.assertEqual(stubs[str(secret.pk)]["text"], "")
+        self.assertFalse(stubs[str(secret.pk)]["favorite"])
+        self.assertEqual(stubs[str(secret.pk)]["tags"], [str(private.pk)])
+        self.assertEqual(stubs[str(reply.pk)]["text"], "")
+        self.assertEqual(stubs[str(self.answer.pk)]["text"], "Published answer")
+        self.assertEqual(data["attachments"], [])
+        self.assertNotIn("Secret", json.dumps(data))
+
     def test_missing_included_file_fails_without_partial_snapshot(self):
         self.attachment(self.answer, exists=False)
         with self.assertRaisesMessage(CommandError, "Export failed"):

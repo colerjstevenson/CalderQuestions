@@ -40,7 +40,7 @@ function lengths(entries: CleanupEntry[], shortestRequiresWords = false) {
     shortest: extreme(false), longest: extreme(true), histogram }
 }
 
-export function collectionStats(entries: CleanupEntry[], tags: CleanupTag[]) {
+export function collectionStats(entries: CleanupEntry[], tags: CleanupTag[], hidden?: Set<string>) {
   const questions = entries.filter(entry => entry.kind === 'question' && !entry.excluded)
     .sort((a, b) => a.day.localeCompare(b.day) || a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id))
   const questionIds = new Set(questions.map(question => question.id))
@@ -77,7 +77,8 @@ export function collectionStats(entries: CleanupEntry[], tags: CleanupTag[]) {
     questions, answers, answered, unanswered: questions.length - answered, days, answersByQuestion,
     answerRate: questions.length ? answered / questions.length * 100 : null,
     averageAnswers: questions.length ? answers.length / questions.length : null,
-    questionWords: lengths(questions), answerWords: lengths(answers, true),
+    questionWords: lengths(questions.filter(question => !hidden?.has(question.id))),
+    answerWords: lengths(answers.filter(answer => !hidden?.has(answer.parent)), true),
     tags: tagCounts.filter(tag => tag.questions || !tag.id),
   }
 }

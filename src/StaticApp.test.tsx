@@ -170,6 +170,23 @@ describe('static collection', () => {
     expect(questionOrder()).toEqual(['A rather longer question', 'Tiny', '😀 ...'])
   })
 
+  it('hides Private-tagged stubs from lists, details and tag filters but counts them in stats', async () => {
+    const library = fixture()
+    library.tags.push({ id: 'p', name: 'Private', description: '' })
+    library.entries.push({ ...library.entries[1]!, id: 'secret', text: '', favorite: false, tags: ['p'] })
+    render(<StaticViewer library={library} />)
+    const user = userEvent.setup()
+    expect(screen.getByText('2 questions')).toBeTruthy()
+    await user.click(screen.getByText('Filter by tags (match all selected)'))
+    expect(screen.queryByLabelText('Private')).toBeNull()
+    await navigate('#view=collection&question=secret')
+    expect(screen.getByRole('alert').textContent).toContain('not in this published collection')
+    await navigate('#view=stats')
+    await user.click(screen.getByRole('button', { name: /^2026-03-08: .*; 2 questions/ }))
+    expect(screen.getByText('Private question')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Attachment-only question' })).toBeNull()
+  })
+
   it('supports direct links, unknown questions, empty collections and pagination', async () => {
     window.history.replaceState(null, '', '/#view=collection&question=missing')
     const library = fixture()

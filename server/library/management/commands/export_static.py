@@ -55,6 +55,14 @@ class Command(BaseCommand):
                         .filter(Q(pk__in=questions) | Q(kind="answer", parent__in=questions))
                         .prefetch_related("tags")
                     )
+                    # Private-tagged exchanges are exported as text-free stubs so stats
+                    # still count them; the static list and detail pages hide them.
+                    private = {
+                        entry.pk for entry in entries
+                        if entry.kind == "question"
+                        and any(tag.normalized_name == "private" for tag in entry.tags.all())
+                    }
+                    private |= {entry.pk for entry in entries if entry.parent_id in private}
                     tags = {
                         str(tag.pk): {
                             "id": str(tag.pk),
@@ -65,7 +73,9 @@ class Command(BaseCommand):
                         for tag in entry.tags.all()
                     }
                     files = []
-                    for item in CleanupAttachment.objects.filter(owner=owner, entry__in=entries):
+                    for item in CleanupAttachment.objects.filter(
+                        owner=owner, entry__in=entries
+                    ).exclude(entry__in=private):
                         # Only raster previews retain an extension; active documents are downloads.
                         suffix = Path(item.name).suffix.lower()
                         if suffix not in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
@@ -84,9 +94,11 @@ class Command(BaseCommand):
                         "entries": [{
                             "id": str(entry.pk), "kind": entry.kind,
                             "parent": str(entry.parent_id) if entry.parent_id else "",
-                            "text": entry.text, "sentAt": entry.sent_at.isoformat(),
+                            "text": "" if entry.pk in private else entry.text,
+                            "sentAt": entry.sent_at.isoformat(),
                             "day": entry.day.isoformat(), "excluded": False,
-                            "favorite": entry.favorite if entry.kind == "question" else False,
+                            "favorite": entry.favorite
+                            if entry.kind == "question" and entry.pk not in private else False,
                             "tags": [str(tag.pk) for tag in entry.tags.all()]
                             if entry.kind == "question" else [],
                         } for entry in entries],
@@ -109,6 +121,8 @@ class Command(BaseCommand):
             ) from exc
         self.stdout.write(self.style.SUCCESS(
             f"Exported {sum(entry.kind == 'question' for entry in entries)} questions "
+            f"({sum(entry.kind == 'question' for entry in entries if entry.pk in private)} "
+            "Private, text removed) "
             f"and {len(files)} files to {output}. "
             "Review these public files before publishing. Nothing was uploaded."
         ))

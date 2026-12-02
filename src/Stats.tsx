@@ -9,15 +9,17 @@ const format = (value: number | null) => value === null ? 'No data' : number.for
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' })
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export function Stats({ entries, tags, timezone, questionHref, onOpenQuestion, exportSource = false, selectedYear, onYearChange }: {
+export function Stats({ entries, tags, timezone, questionHref, onOpenQuestion, exportSource = false, selectedYear, onYearChange, hidden }: {
   entries: CleanupEntry[]; tags: CleanupTag[]; timezone: string
   questionHref: (id: string) => string
   onOpenQuestion?: (id: string) => void
   exportSource?: boolean
   selectedYear?: number | null
   onYearChange?: (year: number) => void
+  /** Question ids counted in totals but not linked or measured (static-site Private stubs). */
+  hidden?: Set<string>
 }) {
-  const stats = useMemo(() => collectionStats(entries, tags), [entries, tags])
+  const stats = useMemo(() => collectionStats(entries, tags, hidden), [entries, tags, hidden])
   const unansweredMonths = useMemo(() => unansweredByMonth(stats), [stats])
   const unansweredPeak = unansweredMonths.reduce((max, month) => Math.max(max, month.count), 1)
   const monthSlot = 560 / Math.max(1, unansweredMonths.length)
@@ -33,6 +35,7 @@ export function Stats({ entries, tags, timezone, questionHref, onOpenQuestion, e
   const exportContext = `All-time saved Collection. Excluded questions/answers and unmatched answers are not counted. Timezone: ${timezone}.`
 
   function questionLink(question: CleanupEntry, label: string) {
+    if (hidden?.has(question.kind === 'answer' ? question.parent : question.id)) return <span>Private question</span>
     return <a href={questionHref(question.kind === 'answer' ? question.parent : question.id)}
       onClick={event => {
         if (onOpenQuestion && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {

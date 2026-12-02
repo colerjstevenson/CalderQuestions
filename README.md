@@ -167,11 +167,12 @@ a visual group rather than a saved tag.
   and browser Back/Forward retain map filters, visualization, selection,
   and viewport while the viewer remains open.
 
-**This is a map-only visibility rule, not a publication privacy feature.**
-Private-tagged questions can still appear in other pages and in the downloadable
-static snapshot. Exclude sensitive questions before exporting; hiding them on the
-map does not prevent access to published data. Static maps use only their saved
-snapshot and never call the API.
+**This is a map-only visibility rule in the local app.** In the static export,
+Private-tagged questions and their answers are published as text-free stubs
+(date, time, answer count, and tags only; no text, favorite flag, or files) so
+Stats totals still add up. The static site hides them from lists, details, and
+tag filters, and Stats lists them as unlinked "Private question" entries. Static
+maps use only their saved snapshot and never call the API.
 
 ## PNG export
 
